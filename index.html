@@ -6,24 +6,76 @@
 <meta name="theme-color" content="#16325c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>心巢房屋 經營看板</title>
+<title>心巢 修一下</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <script>
+/* ===== 自動換新版（獨立一段，其他程式出錯也會照跑） ===== */
+const APP_VERSION = "2";
+(function () {
+  var proto = (location.protocol || "").toLowerCase();
+  var isLocal = !(proto === "http:" || proto === "https:");
+  function fetchConfigText() {
+    try {
+      return fetch("config.json?t=" + Date.now(), { cache: "no-store" })
+        .then(function (r) { return r.ok ? r.text() : ""; })
+        .catch(function () { return ""; });
+    } catch (e) { return Promise.resolve(""); }
+  }
+  window.__isLocalUrl = isLocal;
+  window.__fetchConfigText = fetchConfigText;
+  if (isLocal) { window.__configTextPromise = Promise.resolve(""); return; }
+  var initialCfg = null, fired = false;
+  window.__configTextPromise = fetchConfigText().then(function (t) { initialCfg = t; return t; });
+  function showBanner() {
+    var b = document.getElementById("updBanner");
+    if (!b) {
+      b = document.createElement("div");
+      b.id = "updBanner";
+      b.style.cssText = "position:fixed;left:0;right:0;top:0;z-index:99;background:#e9a400;color:#14213d;font-size:18px;font-weight:700;text-align:center;padding:14px;";
+      (document.body || document.documentElement).appendChild(b);
+    }
+    b.textContent = "有新版，3 秒後自動更新";
+    b.style.display = "block";
+  }
+  function checkUpdate() {
+    if (fired || initialCfg === null) return;
+    var pv = fetch("index.html?vcheck=" + Date.now(), { cache: "no-store" })
+      .then(function (r) { return r.ok ? r.text() : ""; })
+      .then(function (t) { var m = /APP_VERSION\s*=\s*"([^"]*)"/.exec(t); return m ? m[1] : APP_VERSION; })
+      .catch(function () { return APP_VERSION; });
+    Promise.all([pv, fetchConfigText()]).then(function (res) {
+      var newVer = res[0], newCfg = res[1];
+      if (newVer !== APP_VERSION || newCfg !== initialCfg) {
+        fired = true;
+        showBanner();
+        var hasCfg = false; try { var c = JSON.parse(newCfg); hasCfg = !!(c && c.supabaseUrl && c.supabaseKey); } catch (e) {}
+        var code = newVer + "-" + (hasCfg ? "db" : "web") + "-" + Date.now().toString(36);
+        var view = ""; try { view = new URLSearchParams(location.search).get("view") || ""; } catch (e) {}
+        setTimeout(function () {
+          location.href = location.href.split("#")[0].split("?")[0] + "?v=" + encodeURIComponent(code) + (view ? "&view=" + encodeURIComponent(view) : "");
+        }, 3000);
+      }
+    });
+  }
+  setInterval(checkUpdate, 30000);
+})();
+</script>
+<script>
 /* ===================== 設定區 ===================== */
-const COMPANY = "心巢房屋";
-const BOARD = "hearthome-holdings-co-ltd-5icl"; // 看板代號：英文名稱-4 碼隨機
-const METRICS = [
-  { id: "m1", name: "空房 15 天以上的物件數", unit: "間", target: 0, red: 3, higherIsBetter: false },
-  { id: "m2", name: "90 天內到期、還沒談好續約的物件數", unit: "間", target: 0, red: 5, higherIsBetter: false },
-  { id: "m3", name: "報修 7 天以上還沒結案的件數", unit: "件", target: 0, red: 3, higherIsBetter: false }
-];
-const APP_VERSION = "1";
+const COMPANY = "心巢";
+const APP_NAME = "心巢 修一下";
+const BOARD = "hearthome-holdings-co-ltd-yspq"; // 看板代號（新 App 專用，舊看板資料不會混進來）
+const KIND = "repair";                           // records 表的資料種類
+const CATEGORIES = ["水電", "漏水", "冷氣", "門窗鎖", "家電", "網路", "其他"];
+const STATUSES = ["待處理", "處理中", "已完成"];
+const DELETED = "已刪除";
+const OVERDUE_DAYS = 7;
 /* ================================================== */
 </script>
 <style>
   :root { --bg:#f3f5f9; --card:#fff; --ink:#14213d; --muted:#5b6475; --navy:#16325c;
-          --red:#d62828; --yellow:#e9a400; --green:#2a9d55; --line:#dde2ea; }
+          --red:#d62828; --yellow:#e9a400; --green:#2a9d55; --blue:#2b6cb0; --line:#dde2ea; }
   * { box-sizing:border-box; }
   html,body { margin:0; background:var(--bg); color:var(--ink);
     font-family:-apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif; }
@@ -31,96 +83,120 @@ const APP_VERSION = "1";
   header { background:var(--navy); color:#fff; padding:14px 16px 10px; padding-top:max(14px, env(safe-area-inset-top)); position:sticky; top:0; z-index:5; }
   .hrow { display:flex; align-items:flex-start; gap:10px; }
   .htitle { flex:1; }
-  h1 { font-size:22px; margin:0; line-height:1.3; }
+  h1 { font-size:23px; margin:0; line-height:1.3; }
   .hmeta { font-size:13px; opacity:.85; margin-top:4px; }
   #qrBtn { background:#fff; color:var(--navy); border:0; border-radius:10px; font-size:17px; font-weight:700; padding:10px 14px; }
   #modeBar { font-size:15px; padding:10px 16px; background:#e6ecf7; color:var(--navy); border-bottom:1px solid var(--line); line-height:1.5; }
   #modeBar.err { background:#fde8e8; color:#8a1c1c; }
   main { padding:14px; max-width:640px; margin:0 auto; }
-  #summary { font-size:21px; font-weight:700; margin:4px 2px 14px; }
-  .card { background:var(--card); border-radius:16px; padding:16px; margin-bottom:14px; box-shadow:0 1px 3px rgba(0,0,0,.08); border-left:10px solid var(--line); }
-  .card.red { border-left-color:var(--red); } .card.yellow { border-left-color:var(--yellow); } .card.green { border-left-color:var(--green); }
-  .cname { font-size:18px; font-weight:700; line-height:1.4; }
-  .crow { display:flex; align-items:center; gap:14px; margin:10px 0 6px; }
-  .val { font-size:48px; font-weight:800; line-height:1; }
-  .val small { font-size:20px; font-weight:600; margin-left:4px; color:var(--muted); }
-  .light { display:inline-flex; align-items:center; gap:8px; font-size:20px; font-weight:800; padding:6px 12px; border-radius:999px; color:#fff; }
-  .light.red { background:var(--red); } .light.yellow { background:var(--yellow); } .light.green { background:var(--green); }
-  .info { font-size:15px; color:var(--muted); line-height:1.6; }
-  .sample { color:#9a6a00; font-weight:600; }
-  .delta.up { color:var(--red); } .delta.down { color:var(--green); }
-  svg.spark { width:100%; height:80px; margin-top:8px; display:block; }
-  .legend { font-size:12px; color:var(--muted); }
-  form label { display:block; font-size:17px; font-weight:700; margin:16px 0 6px; }
-  form select, form input { width:100%; font-size:20px; padding:12px; border:1px solid #c5ccd8; border-radius:10px; background:#fff; }
-  form button { width:100%; margin-top:20px; font-size:21px; font-weight:800; padding:14px; border:0; border-radius:12px; background:var(--navy); color:#fff; }
-  #saveNote { font-size:15px; color:var(--muted); margin-top:12px; line-height:1.6; }
-  #saveMsg { font-size:17px; font-weight:700; margin-top:12px; color:var(--green); min-height:24px; }
-  nav { position:fixed; left:0; right:0; bottom:0; display:flex; background:#fff; border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); z-index:5; }
-  nav a { flex:1; text-align:center; padding:16px 0; font-size:18px; font-weight:700; color:var(--muted); text-decoration:none; }
-  nav a.on { color:var(--navy); border-top:4px solid var(--navy); }
+  #summary { font-size:20px; font-weight:700; margin:4px 2px 12px; }
+  .chips { display:flex; gap:8px; overflow-x:auto; margin-bottom:12px; padding-bottom:2px; }
+  .chip { flex:none; border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:999px; padding:9px 14px; font-size:16px; }
+  .chip.on { background:var(--navy); color:#fff; border-color:var(--navy); }
+  .card { background:var(--card); border-radius:14px; padding:14px 16px; margin-bottom:12px; box-shadow:0 1px 3px rgba(0,0,0,.07); border-left:6px solid var(--line); cursor:pointer; }
+  .card.s-待處理 { border-left-color:var(--yellow); }
+  .card.s-處理中 { border-left-color:var(--blue); }
+  .card.s-已完成 { border-left-color:var(--green); }
+  .card.late { border-left-color:var(--red); }
+  .ctop { display:flex; justify-content:space-between; gap:8px; align-items:center; }
+  .addr { font-size:19px; font-weight:700; }
+  .badge { font-size:14px; font-weight:700; border-radius:8px; padding:3px 9px; color:#fff; white-space:nowrap; }
+  .b-待處理 { background:var(--yellow); color:#14213d; } .b-處理中 { background:var(--blue); } .b-已完成 { background:var(--green); }
+  .b-late { background:var(--red); } .b-urgent { background:#7b1fa2; } .b-sample { background:#8a94a6; }
+  .cdesc { font-size:16px; margin:6px 0; color:var(--ink); }
+  .cmeta { font-size:14px; color:var(--muted); display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+  .empty { text-align:center; color:var(--muted); font-size:16px; padding:22px 8px; }
+  .note { font-size:14px; color:var(--muted); background:#fff; border-radius:10px; padding:10px 12px; margin-bottom:12px; }
+  form label, .dl { display:block; font-size:16px; font-weight:700; margin:14px 0 6px; }
+  input, select, textarea { width:100%; font-size:18px; padding:12px; border:1px solid #c7cfdb; border-radius:10px; background:#fff; font-family:inherit; }
+  textarea { min-height:96px; }
+  .seg { display:flex; gap:8px; flex-wrap:wrap; }
+  .seg button { flex:1; min-width:84px; font-size:17px; padding:12px 8px; border-radius:10px; border:1px solid #c7cfdb; background:#fff; color:var(--ink); }
+  .seg button.on { background:var(--navy); color:#fff; border-color:var(--navy); }
+  .primary { width:100%; margin-top:18px; font-size:20px; font-weight:700; padding:15px; background:var(--navy); color:#fff; border:0; border-radius:12px; }
+  .ghost { background:#fff; color:var(--navy); border:1px solid var(--navy); border-radius:10px; font-size:16px; padding:10px 14px; }
+  .danger { background:#fff; color:var(--red); border:1px solid var(--red); border-radius:10px; font-size:16px; padding:10px 14px; width:100%; margin-top:22px; }
+  .msg { font-size:16px; margin-top:12px; min-height:22px; }
+  .where { font-size:14px; color:var(--muted); margin-top:8px; line-height:1.5; }
+  .dbox { background:#fff; border-radius:14px; padding:16px; box-shadow:0 1px 3px rgba(0,0,0,.07); }
+  .drow { font-size:16px; margin:6px 0; }
+  .drow b { display:inline-block; min-width:72px; color:var(--muted); font-weight:600; }
+  .notes { margin-top:6px; }
+  .nitem { border-top:1px solid var(--line); padding:8px 0; font-size:15px; }
+  .nitem small { color:var(--muted); display:block; }
+  nav { position:fixed; left:0; right:0; bottom:0; display:flex; background:#fff; border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); z-index:6; }
+  nav a { flex:1; text-align:center; padding:14px 0 16px; font-size:18px; font-weight:700; color:var(--muted); text-decoration:none; }
+  nav a.on { color:var(--navy); border-top:3px solid var(--navy); margin-top:-1px; }
   #qrModal { position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; align-items:center; justify-content:center; z-index:20; padding:16px; }
   #qrModal.show { display:flex; }
   .qrbox { background:#fff; border-radius:16px; padding:18px; width:100%; max-width:380px; text-align:center; }
   .qrtabs { display:flex; gap:8px; margin-bottom:12px; }
-  .qrtabs button { flex:1; font-size:16px; padding:10px; border-radius:10px; border:2px solid var(--navy); background:#fff; color:var(--navy); font-weight:700; }
-  .qrtabs button.on { background:var(--navy); color:#fff; }
-  #qrImg { min-height:220px; display:flex; align-items:center; justify-content:center; }
-  #qrImg svg, #qrImg img { width:240px; height:240px; }
-  #qrUrl { font-size:13px; word-break:break-all; color:var(--muted); margin-top:8px; }
-  #qrTip { font-size:15px; margin-top:10px; line-height:1.5; font-weight:600; }
-  #qrClose { margin-top:14px; font-size:17px; padding:10px 24px; border:0; border-radius:10px; background:#e6ecf7; color:var(--navy); font-weight:700; }
-  #updBanner { position:fixed; top:0; left:0; right:0; background:var(--yellow); color:#000; text-align:center; font-weight:800; font-size:18px; padding:14px; z-index:30; display:none; }
+  .qrtabs button { flex:1; font-size:16px; padding:10px; border-radius:10px; border:1px solid #c7cfdb; background:#fff; }
+  .qrtabs button.on { background:var(--navy); color:#fff; border-color:var(--navy); }
+  #qrImg { min-height:200px; display:flex; align-items:center; justify-content:center; }
+  #qrImg img { width:220px; height:220px; image-rendering:pixelated; }
+  #qrUrl { font-size:13px; word-break:break-all; color:var(--muted); margin:8px 0; }
+  #qrHint { font-size:15px; margin-bottom:12px; }
 </style>
 </head>
 <body>
-<div id="updBanner">有新版，3 秒後自動更新</div>
 <header>
   <div class="hrow">
     <div class="htitle">
-      <h1 id="title"></h1>
-      <div class="hmeta">更新時間 <span id="updated">—</span>　第 <span id="ver"></span> 版</div>
+      <h1 id="title">心巢 修一下</h1>
+      <div class="hmeta">報修追蹤｜第 <span id="ver"></span> 版｜更新 <span id="upd">—</span></div>
     </div>
     <button id="qrBtn" type="button">QR</button>
   </div>
 </header>
-<div id="modeBar">判斷中…</div>
+<div id="modeBar">讀取中…</div>
 
 <main>
-  <section id="viewBoard">
-    <div id="summary">—</div>
-    <div id="cards"></div>
+  <!-- 報修單 -->
+  <section id="viewList">
+    <div id="summary">讀取中…</div>
+    <div class="chips" id="chips"></div>
+    <div id="list"></div>
   </section>
-  <section id="viewInput" hidden>
-    <form id="form">
-      <label for="fMetric">要回報哪個數字</label>
-      <select id="fMetric"></select>
-      <label for="fValue">今天的數值</label>
-      <input id="fValue" type="number" inputmode="decimal" step="any" required>
-      <label for="fName">你的名字</label>
-      <input id="fName" type="text" maxlength="30" required>
-      <button type="submit">送出</button>
-      <div id="saveNote"></div>
-      <div id="saveMsg"></div>
+
+  <!-- 我要報修 -->
+  <section id="viewNew" hidden>
+    <form id="form" autocomplete="off">
+      <label for="fAddr">物件地址／名稱</label>
+      <input id="fAddr" placeholder="例：中山區 OO 路 12 號 5 樓">
+      <label for="fCat">問題類別</label>
+      <select id="fCat"></select>
+      <label for="fDesc">問題說明</label>
+      <textarea id="fDesc" placeholder="例：浴室天花板漏水，已滴到地板"></textarea>
+      <span class="dl">急迫程度</span>
+      <div class="seg" id="fUrg"><button type="button" data-v="一般" class="on">一般</button><button type="button" data-v="緊急">緊急</button></div>
+      <label for="fName">回報人</label>
+      <input id="fName" placeholder="你的名字">
+      <button class="primary" type="submit">送出報修</button>
+      <div class="msg" id="saveMsg"></div>
+      <div class="where" id="whereMsg"></div>
     </form>
+  </section>
+
+  <!-- 單筆詳情 -->
+  <section id="viewDetail" hidden>
+    <button class="ghost" id="backBtn" type="button">← 回報修單</button>
+    <div id="detail" style="margin-top:12px"></div>
   </section>
 </main>
 
 <nav>
-  <a href="?" id="tabBoard">看板</a>
-  <a href="?view=input" id="tabInput">回報數字</a>
+  <a href="./" id="tabList">報修單</a>
+  <a href="./?view=new" id="tabNew">我要報修</a>
 </nav>
 
 <div id="qrModal">
   <div class="qrbox">
-    <div class="qrtabs">
-      <button type="button" id="qrTabBoard" class="on">看板本身</button>
-      <button type="button" id="qrTabInput">回報數字</button>
-    </div>
+    <div class="qrtabs"><button type="button" id="qrTabList">報修單</button><button type="button" id="qrTabNew">我要報修</button></div>
     <div id="qrImg"></div>
     <div id="qrUrl"></div>
-    <div id="qrTip"></div>
-    <button type="button" id="qrClose">關閉</button>
+    <div id="qrHint"></div>
+    <button class="ghost" type="button" id="qrClose">關閉</button>
   </div>
 </div>
 
@@ -128,215 +204,266 @@ const APP_VERSION = "1";
 <script>
 (function () {
   "use strict";
-  var $ = function (id) { return document.getElementById(id); };
-  var proto = (location.protocol || "").toLowerCase();
-  var isLocalUrl = !(proto === "http:" || proto === "https:");
-  var qrAllowed = proto === "http:" || proto === "https:" || proto === "file:";
-
-  var MODE_TEXT = {
-    local: { bar: "💻 本機檔案：只在這台電腦。別人、你的手機都打不開。",
-             qr: "這是你電腦裡的檔案位置，手機掃了打不開。要放上網才行。",
-             save: "數字會存在這台裝置的瀏覽器裡（localStorage），只有這台看得到。" },
-    web:   { bar: "🌐 已放上網：大家都打得開；但回報的數字只存在『那一支手機』，別人看不到。",
-             qr: "大家都打得開；但現在回報的數字只存在對方的手機，你的看板看不到。",
-             save: "數字只會存在你這支手機的瀏覽器裡（localStorage），別人和老闆的看板看不到。" },
-    cloud: { bar: "🔄 已接雲端資料庫：大家的回報都存進同一個資料庫，10 秒內同步。",
-             qr: "回報會存進雲端資料庫，你的看板 10 秒內更新。",
-             save: "數字會存進雲端資料庫，所有人的看板 10 秒內都會看到。" }
-  };
-
-  var mode = "local";
-  var cfg = null;
-  var initialConfigText = "";
-  var readings = [];
-  var loadError = false;
-  var memStore = null;
-  var view = "board";
-  var qrWhich = "board";
-
-  /* ---------- 日期工具 ---------- */
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function pad(n) { return (n < 10 ? "0" : "") + n; }
-  function dayStr(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
-  function addDays(d, n) { var x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() + n); return x; }
-  function epochDays(s) { var p = s.split("-"); return Math.floor(Date.UTC(+p[0], +p[1] - 1, +p[2]) / 86400000); }
-  function last14() { var t = new Date(), out = []; for (var i = 13; i >= 0; i--) out.push(dayStr(addDays(t, -i))); return out; }
-  function hhmm(iso) { var d = new Date(iso); return isNaN(d) ? "" : pad(d.getHours()) + ":" + pad(d.getMinutes()); }
-  function fmt(v) { return (Math.round(v * 10) / 10).toString(); }
+  function fmt(iso) { var d = new Date(iso); if (isNaN(d)) return ""; return (d.getMonth() + 1) + "/" + d.getDate() + " " + pad(d.getHours()) + ":" + pad(d.getMinutes()); }
+  function daysSince(iso) { var t = new Date(iso).getTime(); return isNaN(t) ? 0 : Math.floor((Date.now() - t) / 86400000); }
 
-  /* ---------- 範例數字（每台裝置一樣） ---------- */
-  function sampleValue(m, idx, day) {
-    var k = 0.35 + 0.45 * Math.sin(epochDays(day) * 1.7 + idx * 2.1);
-    // 越高越好：目標 −（目標 − 紅燈線）× k；越低越好時方向相反，往紅燈線那一側偏
-    var v = m.higherIsBetter ? m.target - (m.target - m.red) * k : m.target + (m.red - m.target) * k;
-    return Math.round(v * 10) / 10;
-  }
-
-  /* ---------- 燈號 ---------- */
-  function lightFor(m, v) {
-    if (m.higherIsBetter) {
-      if (v >= m.target) return "green";
-      if (v < m.red) return "red";
-      return "yellow";
-    }
-    if (v <= m.target) return "green";
-    if (v > m.red) return "red";
-    return "yellow";
-  }
-  var LIGHT_TEXT = { red: "🔴 紅燈", yellow: "🟡 黃燈", green: "🟢 綠燈" };
+  var proto = (location.protocol || "").toLowerCase();
+  var isLocalUrl = window.__isLocalUrl !== undefined ? window.__isLocalUrl : !(proto === "http:" || proto === "https:");
+  var canQr = proto === "http:" || proto === "https:" || proto === "file:";
+  var mode = "local";          // local | web | cloud
+  var cfg = null, loadErr = false;
+  var records = [];
+  var view = "list", filter = "open", detailId = null, qrWhich = "list", urgency = "一般";
 
   /* ---------- 本機儲存（localStorage，不能用就放記憶體） ---------- */
   var LS_KEY = "board:" + BOARD;
-  function localLoad() {
-    try { var s = window.localStorage.getItem(LS_KEY); return s ? JSON.parse(s) : []; }
-    catch (e) { if (!memStore) memStore = []; return memStore.slice(); }
+  var memStore = null;
+  function lsRead() {
+    try { var t = localStorage.getItem(LS_KEY); return t ? JSON.parse(t) : []; }
+    catch (e) { return memStore || []; }
   }
-  function localSave(list) {
-    try { window.localStorage.setItem(LS_KEY, JSON.stringify(list)); }
-    catch (e) { memStore = list.slice(); }
+  function lsWrite(arr) {
+    try { localStorage.setItem(LS_KEY, JSON.stringify(arr)); }
+    catch (e) { memStore = arr; }
   }
 
-  /* ---------- 雲端（Supabase REST） ---------- */
-  function apiHeaders(extra) {
+  /* ---------- 雲端資料庫（records 萬用表） ---------- */
+  function restBase() { return cfg.supabaseUrl.replace(/\/+$/, "") + "/rest/v1/"; }
+  function headers(extra) {
     var h = { "apikey": cfg.supabaseKey, "Content-Type": "application/json" };
     if (extra) for (var k in extra) h[k] = extra[k];
     return h;
   }
-  function restBase() { return cfg.supabaseUrl.replace(/\/+$/, "") + "/rest/v1/"; }
 
-  function loadReadings() {
-    if (mode !== "cloud") { readings = localLoad(); loadError = false; return Promise.resolve(); }
-    var since = dayStr(addDays(new Date(), -13));
-    var url = restBase() + "readings?select=metric,value,reporter,day,created_at&board=eq." +
-      encodeURIComponent(BOARD) + "&day=gte." + since + "&order=created_at";
-    return fetch(url, { headers: apiHeaders(), cache: "no-store" })
+  function loadRecords() {
+    if (mode !== "cloud") {
+      records = lsRead().filter(function (r) { return r.board === BOARD && r.kind === KIND; })
+        .sort(function (a, b) { return a.created_at < b.created_at ? 1 : -1; });
+      loadErr = false;
+      return Promise.resolve();
+    }
+    var url = restBase() + "records?select=*&board=eq." + encodeURIComponent(BOARD) +
+      "&kind=eq." + encodeURIComponent(KIND) + "&order=created_at.desc&limit=200";
+    return fetch(url, { headers: headers(), cache: "no-store" })
       .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
-      .then(function (rows) { readings = Array.isArray(rows) ? rows : []; loadError = false; })
-      .catch(function () { loadError = true; });
+      .then(function (rows) { records = Array.isArray(rows) ? rows : []; loadErr = false; })
+      .catch(function () { loadErr = true; });
   }
 
-  function saveReading(rec) {
+  function addRecord(data, reporter) {
+    var body = { board: BOARD, kind: KIND, data: data, status: "待處理", reporter: reporter };
     if (mode !== "cloud") {
-      var list = localLoad();
-      list.push({ metric: rec.metric, value: rec.value, reporter: rec.reporter, day: rec.day, created_at: new Date().toISOString() });
-      localSave(list);
+      var now = new Date().toISOString();
+      var all = lsRead();
+      all.push({ id: "L" + Date.now().toString(36), board: BOARD, kind: KIND, data: data, status: "待處理",
+                 reporter: reporter, created_at: now, updated_at: now });
+      lsWrite(all);
       return Promise.resolve("已存在這支手機（還沒接雲端）");
     }
-    return fetch(restBase() + "readings", {
-      method: "POST",
-      headers: apiHeaders({ "Prefer": "return=minimal" }),
-      body: JSON.stringify({ board: BOARD, metric: rec.metric, value: rec.value, reporter: rec.reporter, day: rec.day })
-    }).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return "已存進雲端資料庫"; });
+    return fetch(restBase() + "records", { method: "POST", headers: headers({ "Prefer": "return=representation" }), body: JSON.stringify(body) })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return "已存進雲端資料庫，大家 10 秒內看得到"; });
   }
 
-  /* ---------- 每天的值：有回報用當天最後一筆，否則用範例 ---------- */
-  function seriesFor(m, idx) {
-    var days = last14(), lastBy = {};
-    readings.forEach(function (r) {
-      if (r.metric !== m.id) return;
-      var prev = lastBy[r.day];
-      if (!prev || String(r.created_at) >= String(prev.created_at)) lastBy[r.day] = r;
-    });
-    return days.map(function (d) {
-      var r = lastBy[d];
-      if (r && isFinite(+r.value)) return { day: d, value: +r.value, reported: true, reporter: r.reporter, at: r.created_at };
-      return { day: d, value: sampleValue(m, idx, d), reported: false };
-    });
+  function updateRecord(id, data, status) {
+    var patch = { data: data, status: status, updated_at: new Date().toISOString() };
+    if (mode !== "cloud") {
+      var all = lsRead();
+      all.forEach(function (r) { if (String(r.id) === String(id) && r.board === BOARD) { r.data = patch.data; r.status = patch.status; r.updated_at = patch.updated_at; } });
+      lsWrite(all);
+      return Promise.resolve();
+    }
+    return fetch(restBase() + "records?id=eq." + encodeURIComponent(id) + "&board=eq." + encodeURIComponent(BOARD),
+      { method: "PATCH", headers: headers(), body: JSON.stringify(patch) })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); });
   }
 
-  /* ---------- 小折線圖 ---------- */
-  function sparkline(m, series) {
-    var W = 320, H = 80, P = 6;
-    var vals = series.map(function (s) { return s.value; }).concat([m.target, m.red]);
-    var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
-    if (hi === lo) { hi += 1; lo -= 1; }
-    var pad2 = (hi - lo) * 0.1; hi += pad2; lo -= pad2;
-    function x(i) { return P + i * (W - 2 * P) / (series.length - 1); }
-    function y(v) { return P + (hi - v) * (H - 2 * P) / (hi - lo); }
-    var pts = series.map(function (s, i) { return x(i).toFixed(1) + "," + y(s.value).toFixed(1); }).join(" ");
-    var dots = series.map(function (s, i) {
-      return '<circle cx="' + x(i).toFixed(1) + '" cy="' + y(s.value).toFixed(1) + '" r="' + (s.reported ? 3.5 : 2.2) +
-        '" fill="' + (s.reported ? "#16325c" : "#9aa6bb") + '"/>';
-    }).join("");
-    return '<svg class="spark" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" aria-label="最近 14 天">' +
-      '<line x1="0" x2="' + W + '" y1="' + y(m.red).toFixed(1) + '" y2="' + y(m.red).toFixed(1) + '" stroke="#d62828" stroke-width="1.5" stroke-dasharray="5 4"/>' +
-      '<line x1="0" x2="' + W + '" y1="' + y(m.target).toFixed(1) + '" y2="' + y(m.target).toFixed(1) + '" stroke="#2a9d55" stroke-width="1.5" stroke-dasharray="5 4"/>' +
-      '<polyline points="' + pts + '" fill="none" stroke="#16325c" stroke-width="2.5" stroke-linejoin="round"/>' + dots + '</svg>' +
-      '<div class="legend">最近 14 天　<span style="color:#2a9d55">— — 目標線</span>　<span style="color:#d62828">— — 紅燈線</span></div>';
+  /* ---------- 範例資料（虛構，只在還沒有任何報修時顯示，不會存起來） ---------- */
+  function sampleRecords() {
+    var d = function (n) { return new Date(Date.now() - n * 86400000).toISOString(); };
+    return [
+      { id: "S1", sample: true, status: "待處理", reporter: "範例・小林", created_at: d(9), updated_at: d(9),
+        data: { address: "範例：信義區 OO 街 8 號 3 樓", category: "漏水", desc: "浴室天花板滲水", urgency: "緊急", notes: [] } },
+      { id: "S2", sample: true, status: "處理中", reporter: "範例・阿美", created_at: d(2), updated_at: d(1),
+        data: { address: "範例：中山區 OO 路 21 號 6 樓", category: "冷氣", desc: "冷氣不冷，已約師傅", urgency: "一般", notes: [] } },
+      { id: "S3", sample: true, status: "已完成", reporter: "範例・志明", created_at: d(5), updated_at: d(3),
+        data: { address: "範例：大安區 OO 巷 5 號 1 樓", category: "門窗鎖", desc: "大門電子鎖沒電，已換電池", urgency: "一般", notes: [] } }
+    ];
   }
 
-  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function visible() { return records.filter(function (r) { return r.status !== DELETED; }); }
+  function isLate(r) { return r.status !== "已完成" && daysSince(r.created_at) >= OVERDUE_DAYS; }
+  function D(r) { return r && r.data && typeof r.data === "object" ? r.data : {}; }
 
   /* ---------- 畫面 ---------- */
-  function renderBoard() {
-    var reds = 0, html = "";
-    METRICS.forEach(function (m, idx) {
-      var s = seriesFor(m, idx), today = s[s.length - 1], yest = s[s.length - 2];
-      var light = lightFor(m, today.value);
-      if (light === "red") reds++;
-      var diff = Math.round((today.value - yest.value) * 10) / 10;
-      var worse = m.higherIsBetter ? diff < 0 : diff > 0;
-      var deltaTxt = diff === 0 ? "比昨天 持平" : "比昨天 " + (diff > 0 ? "+" : "") + fmt(diff) + " " + m.unit;
-      var who = today.reported
-        ? "今天 " + hhmm(today.at) + " 由 " + esc(today.reporter) + " 回報"
-        : '<span class="sample">今天還沒有人回報（顯示範例數字）</span>';
-      var redRule = m.higherIsBetter ? "低於 " + m.red + " " + m.unit + " 紅燈" : "超過 " + m.red + " " + m.unit + " 紅燈";
-      html += '<div class="card ' + light + '" data-metric="' + m.id + '" data-light="' + light + '" data-value="' + today.value + '">' +
-        '<div class="cname">' + esc(m.name) + '（' + esc(m.unit) + '）</div>' +
-        '<div class="crow"><div class="val">' + fmt(today.value) + '<small>' + esc(m.unit) + '</small></div>' +
-        '<span class="light ' + light + '">' + LIGHT_TEXT[light] + '</span></div>' +
-        '<div class="info">' + who + '</div>' +
-        '<div class="info">目標 ' + m.target + ' ' + m.unit + '｜' + redRule + '</div>' +
-        '<div class="info delta ' + (diff === 0 ? "" : (worse ? "up" : "down")) + '">' + deltaTxt + '</div>' +
-        sparkline(m, s) + '</div>';
-    });
-    $("cards").innerHTML = html;
-    $("summary").textContent = reds === 0 ? "今天沒有紅燈 👍" : "今天有 " + reds + " 個紅燈";
-    $("summary").setAttribute("data-reds", reds);
-    var n = new Date();
-    $("updated").textContent = dayStr(n) + " " + pad(n.getHours()) + ":" + pad(n.getMinutes()) + ":" + pad(n.getSeconds());
-  }
-
   function renderMode() {
-    var bar = $("modeBar");
-    bar.textContent = MODE_TEXT[mode].bar + (loadError ? "（讀取失敗，稍後自動重試）" : "");
-    bar.className = loadError ? "err" : "";
-    bar.setAttribute("data-mode", mode);
-    $("saveNote").textContent = "📍 " + MODE_TEXT[mode].save;
+    var bar = $("modeBar"); bar.className = "";
+    if (mode === "local") bar.textContent = "💻 本機檔案：只在這台電腦。別人、你的手機都打不開。";
+    else if (mode === "web") bar.textContent = "🌐 已放上網：大家都打得開；但報修只存在「那一支手機」，別人看不到。";
+    else if (loadErr) { bar.className = "err"; bar.textContent = "🔄 已接雲端資料庫｜⚠️ 讀取失敗，10 秒後再試"; }
+    else bar.textContent = "🔄 已接雲端資料庫：大家的報修都存進同一個資料庫，10 秒內同步。";
+    $("upd").textContent = fmt(new Date().toISOString());
   }
 
-  function setView(v, push) {
-    view = v === "input" ? "input" : "board";
-    $("viewBoard").hidden = view !== "board";
-    $("viewInput").hidden = view !== "input";
-    $("tabBoard").className = view === "board" ? "on" : "";
-    $("tabInput").className = view === "input" ? "on" : "";
-    if (push) { try { history.pushState(null, "", view === "input" ? "?view=input" : location.pathname); } catch (e) {} }
+  var FILTERS = [["open", "未結案"], ["待處理", "待處理"], ["處理中", "處理中"], ["已完成", "已完成"], ["late", "超過 7 天"], ["all", "全部"]];
+
+  function renderList() {
+    var vis = visible();
+    var usingSample = vis.length === 0;
+    var src = usingSample ? sampleRecords() : vis;
+    var open = src.filter(function (r) { return r.status !== "已完成"; });
+    var late = src.filter(isLate);
+    $("summary").innerHTML = (usingSample ? "（範例）" : "") + "未結案 <b>" + open.length + "</b> 件，其中 " +
+      '<span style="color:' + (late.length ? "var(--red)" : "var(--green)") + '">超過 7 天 ' + late.length + " 件</span>";
+
+    $("chips").innerHTML = FILTERS.map(function (f) {
+      var n = src.filter(function (r) { return match(r, f[0]); }).length;
+      return '<button type="button" class="chip' + (filter === f[0] ? " on" : "") + '" data-f="' + f[0] + '">' + f[1] + " " + n + "</button>";
+    }).join("");
+
+    var rows = src.filter(function (r) { return match(r, filter); });
+    var html = usingSample ? '<div class="note">目前還沒有人報修，下面是虛構的範例。按下方「我要報修」新增第一筆。</div>' : "";
+    if (!rows.length) html += '<div class="empty">這個分類目前沒有報修</div>';
+    html += rows.map(function (r) {
+      var d = D(r), late = isLate(r);
+      return '<div class="card s-' + esc(r.status) + (late ? " late" : "") + '" data-id="' + esc(r.id) + '">' +
+        '<div class="ctop"><div class="addr">' + esc(d.address || "（未填地址）") + '</div>' +
+        '<span class="badge b-' + esc(r.status) + '">' + esc(r.status) + "</span></div>" +
+        '<div class="cdesc">【' + esc(d.category || "其他") + "】" + esc(d.desc || "") + "</div>" +
+        '<div class="cmeta">' + (r.sample ? '<span class="badge b-sample">範例</span>' : "") +
+        (d.urgency === "緊急" ? '<span class="badge b-urgent">緊急</span>' : "") +
+        (late ? '<span class="badge b-late">已 ' + daysSince(r.created_at) + " 天</span>" : "") +
+        "<span>" + esc(r.reporter || "") + " · " + fmt(r.created_at) + "</span></div></div>";
+    }).join("");
+    $("list").innerHTML = html;
+  }
+
+  function match(r, f) {
+    if (f === "all") return true;
+    if (f === "open") return r.status !== "已完成";
+    if (f === "late") return isLate(r);
+    return r.status === f;
+  }
+
+  function findRecord(id) {
+    var all = visible().length ? visible() : sampleRecords();
+    for (var i = 0; i < all.length; i++) if (String(all[i].id) === String(id)) return all[i];
+    return null;
+  }
+
+  function renderDetail() {
+    var r = findRecord(detailId);
+    if (!r) { $("detail").innerHTML = '<div class="empty">找不到這筆報修（可能已刪除）</div>'; return; }
+    var d = D(r), notes = Array.isArray(d.notes) ? d.notes : [];
+    var html = '<div class="dbox">' +
+      '<div class="addr">' + esc(d.address || "（未填地址）") + "</div>" +
+      '<div class="drow" style="margin-top:10px"><b>類別</b>' + esc(d.category || "其他") + (d.urgency === "緊急" ? '　<span class="badge b-urgent">緊急</span>' : "") + "</div>" +
+      '<div class="drow"><b>說明</b>' + esc(d.desc || "") + "</div>" +
+      '<div class="drow"><b>回報人</b>' + esc(r.reporter || "") + "</div>" +
+      '<div class="drow"><b>報修時間</b>' + fmt(r.created_at) + "（" + daysSince(r.created_at) + " 天前）" + (isLate(r) ? '　<span class="badge b-late">超過 7 天</span>' : "") + "</div>" +
+      (r.updated_at && r.updated_at !== r.created_at ? '<div class="drow"><b>最後更新</b>' + fmt(r.updated_at) + "</div>" : "") +
+      '<span class="dl">狀態</span><div class="seg" id="dStatus">' +
+      STATUSES.map(function (s) { return '<button type="button" data-v="' + s + '"' + (r.status === s ? ' class="on"' : "") + ">" + s + "</button>"; }).join("") + "</div>" +
+      '<span class="dl">處理紀錄</span><div class="notes">' +
+      (notes.length ? notes.map(function (n) { return '<div class="nitem">' + esc(n.text) + "<small>" + esc(n.by || "") + " · " + fmt(n.t) + "</small></div>"; }).join("") : '<div class="nitem" style="color:var(--muted)">還沒有紀錄</div>') +
+      "</div>" +
+      '<label for="nText" class="dl">新增處理備註</label><textarea id="nText" placeholder="例：已聯絡水電師傅，週四下午到場"></textarea>' +
+      '<label for="nBy" class="dl">填寫人</label><input id="nBy" placeholder="你的名字">' +
+      '<button class="primary" type="button" id="nSave">儲存備註</button>' +
+      '<div class="msg" id="dMsg"></div>' +
+      '<button class="danger" type="button" id="dDel">刪除這筆報修</button>' +
+      "</div>";
+    $("detail").innerHTML = html;
+    var sample = !!r.sample;
+    function blockSample() { if (sample) { $("dMsg").style.color = "var(--red)"; $("dMsg").textContent = "這是範例，不能修改。請先新增一筆真的報修。"; } return sample; }
+    $("dStatus").addEventListener("click", function (e) {
+      var v = e.target.getAttribute && e.target.getAttribute("data-v"); if (!v || blockSample()) return;
+      save(r, D(r), v, "狀態已改成「" + v + "」");
+    });
+    $("nSave").addEventListener("click", function () {
+      if (blockSample()) return;
+      var text = $("nText").value.trim(), by = $("nBy").value.trim();
+      if (!text || !by) { $("dMsg").style.color = "var(--red)"; $("dMsg").textContent = "請填備註和名字"; return; }
+      var nd = JSON.parse(JSON.stringify(D(r))); nd.notes = (Array.isArray(nd.notes) ? nd.notes : []).concat([{ t: new Date().toISOString(), by: by, text: text }]);
+      try { localStorage.setItem("repair:name", by); } catch (e) {}
+      save(r, nd, r.status, "備註已儲存");
+    });
+    $("dDel").addEventListener("click", function () {
+      if (blockSample()) return;
+      if (!confirmDel) { confirmDel = true; $("dDel").textContent = "確定要刪除？再按一次"; return; }
+      confirmDel = false;
+      updateRecord(r.id, D(r), DELETED).then(function () { return refresh(); }).then(function () { setView("list", true); })
+        .catch(function () { $("dMsg").style.color = "var(--red)"; $("dMsg").textContent = "刪除失敗，請再試一次"; });
+    });
+    try { var nm = localStorage.getItem("repair:name"); if (nm) $("nBy").value = nm; } catch (e) {}
+  }
+  var confirmDel = false;
+
+  function save(r, data, status, okText) {
+    $("dMsg").style.color = ""; $("dMsg").textContent = "儲存中…";
+    updateRecord(r.id, data, status).then(function () { return refresh(); })
+      .then(function () { $("dMsg").style.color = "var(--green)"; $("dMsg").textContent = "✅ " + okText; })
+      .catch(function () { $("dMsg").style.color = "var(--red)"; $("dMsg").textContent = "儲存失敗，請再試一次"; });
+  }
+
+  function renderWhere() {
+    $("whereMsg").textContent = mode === "cloud" ? "報修會存進雲端資料庫，報修單 10 秒內更新，大家都看得到。"
+      : "目前還沒接雲端：報修只存在這支手機（這個瀏覽器）裡。";
+  }
+
+  function render() {
+    renderMode(); renderWhere();
+    if (view === "list") renderList();
+    else if (view === "detail") { var ae = document.activeElement; if (!(ae && ae.closest && ae.closest("#detail"))) renderDetail(); }
+  }
+
+  function setView(v, push, id) {
+    view = v; if (id !== undefined) detailId = id; confirmDel = false;
+    $("viewList").hidden = v !== "list";
+    $("viewNew").hidden = v !== "new";
+    $("viewDetail").hidden = v !== "detail";
+    $("tabList").className = v === "new" ? "" : "on";
+    $("tabNew").className = v === "new" ? "on" : "";
+    if (push) {
+      var q = v === "new" ? "?view=new" : v === "detail" ? "?view=detail&id=" + encodeURIComponent(detailId) : location.pathname;
+      try { history.pushState(null, "", q); } catch (e) {}
+    }
+    if (v === "list") renderList();
+    if (v === "detail") renderDetail();
+    window.scrollTo(0, 0);
+  }
+
+  function readUrl() {
+    var p; try { p = new URLSearchParams(location.search); } catch (e) { p = null; }
+    var v = p && p.get("view");
+    if (v === "new") setView("new", false);
+    else if (v === "detail" && p.get("id")) setView("detail", false, p.get("id"));
+    else setView("list", false);
   }
 
   /* ---------- QR ---------- */
   function baseUrl() { return location.href.split("#")[0].split("?")[0]; }
   function renderQr() {
-    $("qrTabBoard").className = qrWhich === "board" ? "on" : "";
-    $("qrTabInput").className = qrWhich === "input" ? "on" : "";
-    if (!qrAllowed) {
-      $("qrImg").innerHTML = "";
-      $("qrUrl").textContent = "";
-      $("qrTip").textContent = "請用電腦的瀏覽器打開 index.html 再按 QR";
-      return;
-    }
-    var url = baseUrl() + (qrWhich === "input" ? "?view=input" : "");
+    $("qrTabList").className = qrWhich === "list" ? "on" : "";
+    $("qrTabNew").className = qrWhich === "new" ? "on" : "";
+    if (!canQr) { $("qrImg").textContent = ""; $("qrUrl").textContent = ""; $("qrHint").textContent = "請用電腦的瀏覽器打開 index.html 再按 QR"; return; }
+    var url = baseUrl() + (qrWhich === "new" ? "?view=new" : "");
     $("qrUrl").textContent = url;
-    $("qrTip").textContent = MODE_TEXT[mode].qr;
     try {
-      var q = window.qrcode(0, "M"); q.addData(url); q.make();
-      $("qrImg").innerHTML = q.createSvgTag({ cellSize: 6, margin: 2, scalable: true });
-    } catch (e) { $("qrImg").textContent = "QR Code 產生器載入失敗（需要網路）"; }
+      var q = qrcode(0, "M"); q.addData(url); q.make();
+      $("qrImg").innerHTML = q.createImgTag(6, 8);
+    } catch (e) { $("qrImg").textContent = "QR Code 載入失敗"; }
+    $("qrHint").textContent = mode === "local" ? "這是你電腦裡的檔案位置，手機掃了打不開。要放上網才行。"
+      : mode === "web" ? "大家都打得開；但現在報修只存在對方的手機，你看不到。"
+      : "報修會存進雲端資料庫，報修單 10 秒內更新。";
   }
 
   /* ---------- iOS 主畫面圖示 ---------- */
   function touchIcon() {
     try {
-      var c = document.createElement("canvas"); c.width = c.height = 180;
+      var c = document.createElement("canvas"); c.width = 180; c.height = 180;
       var g = c.getContext("2d"); if (!g) return;
       g.fillStyle = "#16325c"; g.fillRect(0, 0, 180, 180);
       g.fillStyle = "#fff"; g.font = "bold 110px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
@@ -346,81 +473,63 @@ const APP_VERSION = "1";
     } catch (e) {}
   }
 
-  /* ---------- 設定檔 ---------- */
-  function fetchConfigText() {
-    return fetch("config.json?t=" + Date.now(), { cache: "no-store" })
-      .then(function (r) { return r.ok ? r.text() : ""; })
-      .catch(function () { return ""; });
-  }
   function parseConfig(t) {
     try { var c = JSON.parse(t); return c && c.supabaseUrl && c.supabaseKey ? c : null; } catch (e) { return null; }
   }
-
-  /* ---------- 自動換新版 ---------- */
-  function checkUpdate() {
-    var pv = fetch("index.html?vcheck=" + Date.now(), { cache: "no-store" })
-      .then(function (r) { return r.ok ? r.text() : ""; })
-      .then(function (t) { var m = /APP_VERSION\s*=\s*"([^"]*)"/.exec(t); return m ? m[1] : APP_VERSION; })
-      .catch(function () { return APP_VERSION; });
-    Promise.all([pv, fetchConfigText()]).then(function (res) {
-      var newVer = res[0], newCfg = res[1];
-      if (newVer !== APP_VERSION || newCfg !== initialConfigText) {
-        $("updBanner").style.display = "block";
-        var code = newVer + "-" + (parseConfig(newCfg) ? "db" : "web") + "-" + Date.now().toString(36);
-        setTimeout(function () {
-          location.href = baseUrl() + "?v=" + encodeURIComponent(code) + (view === "input" ? "&view=input" : "");
-        }, 3000);
-      }
-    });
-  }
-
-  function refresh() { return loadReadings().then(function () { renderMode(); renderBoard(); }); }
+  function refresh() { return loadRecords().then(render); }
 
   /* ---------- 啟動 ---------- */
   function start() {
-    document.title = COMPANY + " 經營看板";
-    $("title").textContent = COMPANY + " 經營看板";
+    document.title = APP_NAME;
+    $("title").textContent = APP_NAME;
     $("ver").textContent = APP_VERSION;
-    $("fMetric").innerHTML = METRICS.map(function (m) { return '<option value="' + m.id + '">' + esc(m.name) + '（' + esc(m.unit) + '）</option>'; }).join("");
+    $("fCat").innerHTML = CATEGORIES.map(function (c) { return "<option>" + c + "</option>"; }).join("");
+    try { var nm = localStorage.getItem("repair:name"); if (nm) $("fName").value = nm; } catch (e) {}
     touchIcon();
-    var params; try { params = new URLSearchParams(location.search); } catch (e) { params = null; }
-    setView(params && params.get("view") === "input" ? "input" : "board", false);
 
-    $("tabBoard").addEventListener("click", function (e) { e.preventDefault(); setView("board", true); renderBoard(); });
-    $("tabInput").addEventListener("click", function (e) { e.preventDefault(); setView("input", true); });
-    window.addEventListener("popstate", function () {
-      var p; try { p = new URLSearchParams(location.search); } catch (e) { p = null; }
-      setView(p && p.get("view") === "input" ? "input" : "board", false);
+    $("chips").addEventListener("click", function (e) { var f = e.target.getAttribute && e.target.getAttribute("data-f"); if (f) { filter = f; renderList(); } });
+    $("list").addEventListener("click", function (e) { var c = e.target.closest && e.target.closest(".card"); if (c) setView("detail", true, c.getAttribute("data-id")); });
+    $("backBtn").addEventListener("click", function () { setView("list", true); });
+    $("fUrg").addEventListener("click", function (e) {
+      var v = e.target.getAttribute && e.target.getAttribute("data-v"); if (!v) return; urgency = v;
+      [].forEach.call($("fUrg").children, function (b) { b.className = b.getAttribute("data-v") === v ? "on" : ""; });
     });
-    $("qrBtn").addEventListener("click", function () { qrWhich = "board"; renderQr(); $("qrModal").className = "show"; });
-    $("qrTabBoard").addEventListener("click", function () { qrWhich = "board"; renderQr(); });
-    $("qrTabInput").addEventListener("click", function () { qrWhich = "input"; renderQr(); });
+    $("form").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var addr = $("fAddr").value.trim(), desc = $("fDesc").value.trim(), name = $("fName").value.trim();
+      if (!addr || !desc || !name) { $("saveMsg").style.color = "var(--red)"; $("saveMsg").textContent = "請填地址、問題說明和回報人"; return; }
+      $("saveMsg").style.color = ""; $("saveMsg").textContent = "送出中…";
+      try { localStorage.setItem("repair:name", name); } catch (e2) {}
+      addRecord({ address: addr, category: $("fCat").value, desc: desc, urgency: urgency, notes: [] }, name)
+        .then(function (msg) {
+          $("saveMsg").style.color = "var(--green)"; $("saveMsg").textContent = "✅ " + msg;
+          $("fAddr").value = ""; $("fDesc").value = "";
+          return refresh();
+        })
+        .catch(function () { $("saveMsg").style.color = "var(--red)"; $("saveMsg").textContent = "送出失敗，請再試一次"; });
+    });
+    $("tabList").addEventListener("click", function (e) { e.preventDefault(); setView("list", true); });
+    $("tabNew").addEventListener("click", function (e) { e.preventDefault(); setView("new", true); });
+    window.addEventListener("popstate", readUrl);
+    $("qrBtn").addEventListener("click", function () { qrWhich = view === "new" ? "new" : "list"; renderQr(); $("qrModal").className = "show"; });
+    $("qrTabList").addEventListener("click", function () { qrWhich = "list"; renderQr(); });
+    $("qrTabNew").addEventListener("click", function () { qrWhich = "new"; renderQr(); });
     $("qrClose").addEventListener("click", function () { $("qrModal").className = ""; });
     $("qrModal").addEventListener("click", function (e) { if (e.target === $("qrModal")) $("qrModal").className = ""; });
 
-    $("form").addEventListener("submit", function (e) {
-      e.preventDefault();
-      var v = parseFloat($("fValue").value), name = $("fName").value.trim();
-      if (!isFinite(v) || !name) { $("saveMsg").style.color = "#d62828"; $("saveMsg").textContent = "請填數值和名字"; return; }
-      $("saveMsg").style.color = ""; $("saveMsg").textContent = "送出中…";
-      saveReading({ metric: $("fMetric").value, value: v, reporter: name, day: dayStr(new Date()) })
-        .then(function (msg) { $("saveMsg").style.color = "#2a9d55"; $("saveMsg").textContent = "✅ " + msg; $("fValue").value = ""; return refresh(); })
-        .catch(function () { $("saveMsg").style.color = "#d62828"; $("saveMsg").textContent = "送出失敗，請再試一次"; });
-    });
-
-    var cfgPromise = isLocalUrl ? Promise.resolve("") : fetchConfigText();
+    readUrl();
+    var cfgPromise = isLocalUrl ? Promise.resolve("") : (window.__configTextPromise ||
+      fetch("config.json?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; }).catch(function () { return ""; }));
     cfgPromise.then(function (t) {
-      initialConfigText = t;
       cfg = isLocalUrl ? null : parseConfig(t);
       mode = isLocalUrl ? "local" : (cfg ? "cloud" : "web");
       return refresh();
     }).then(function () {
       setInterval(refresh, 10000);
-      if (mode !== "local") setInterval(checkUpdate, 30000);
     });
   }
 
-  window.__board = { lightFor: lightFor, sampleValue: sampleValue, mode: function () { return mode; } };
+  window.__repair = { mode: function () { return mode; }, records: function () { return records; }, isLate: isLate };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
 })();
 </script>
