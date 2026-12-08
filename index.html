@@ -11,7 +11,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <script>
 /* ===== 自動換新版（獨立一段，其他程式出錯也會照跑） ===== */
-const APP_VERSION = "2";
+const APP_VERSION = "3";
 (function () {
   var proto = (location.protocol || "").toLowerCase();
   var isLocal = !(proto === "http:" || proto === "https:");
@@ -65,17 +65,28 @@ const APP_VERSION = "2";
 /* ===================== 設定區 ===================== */
 const COMPANY = "心巢";
 const APP_NAME = "心巢 修一下";
-const BOARD = "hearthome-holdings-co-ltd-yspq"; // 看板代號（新 App 專用，舊看板資料不會混進來）
-const KIND = "repair";                           // records 表的資料種類
+const BOARD = "hearthome-holdings-co-ltd-yspq"; // 看板代號（第 2 版起使用）
+const KIND = "repair";                           // records 表：報修單
+const PHOTO_KIND = "photo";                      // records 表：報修照片（一張一筆）
+const MAX_PHOTOS = 3;                            // 每次最多上傳幾張
+const PHOTO_MAX_PX = 900;                        // 照片壓縮後最長邊（像素）
+const LINE_GROUP_URL = "";                       // LINE 群組邀請連結（有的話填進來，詳情頁會多一個「打開 LINE 群組」）
+const SOURCES = ["租客中心", "客服", "外部廠商 LINE OA"];
+const SRC_PARAM = { tenant: "租客中心", cs: "客服", line: "外部廠商 LINE OA" }; // 網址 ?view=new&src=line 會自動選好來源
 const CATEGORIES = ["水電", "漏水", "冷氣", "門窗鎖", "家電", "網路", "其他"];
-const STATUSES = ["待處理", "處理中", "已完成"];
+const PAYERS = ["公司", "租客", "房東"];
+/* 流程：報修通知 → 已排單 → 修繕中 → 已結案 → 已發虛擬碼 → 已開發票
+   費用 0 元或公司負擔：結案後直接「已完成」 */
+const FLOW = ["報修通知", "已排單", "修繕中", "已結案", "已發虛擬碼", "已開發票"];
+const DONE = ["已開發票", "已完成"];
+const BEFORE_CLOSE = ["報修通知", "已排單", "修繕中"];
 const DELETED = "已刪除";
 const OVERDUE_DAYS = 7;
 /* ================================================== */
 </script>
 <style>
   :root { --bg:#f3f5f9; --card:#fff; --ink:#14213d; --muted:#5b6475; --navy:#16325c;
-          --red:#d62828; --yellow:#e9a400; --green:#2a9d55; --blue:#2b6cb0; --line:#dde2ea; }
+          --red:#d62828; --yellow:#e9a400; --green:#2a9d55; --blue:#2b6cb0; --teal:#0f8b8d; --purple:#6a4c93; --line:#dde2ea; --lineg:#06c755; }
   * { box-sizing:border-box; }
   html,body { margin:0; background:var(--bg); color:var(--ink);
     font-family:-apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif; }
@@ -90,45 +101,60 @@ const OVERDUE_DAYS = 7;
   #modeBar.err { background:#fde8e8; color:#8a1c1c; }
   main { padding:14px; max-width:640px; margin:0 auto; }
   #summary { font-size:20px; font-weight:700; margin:4px 2px 12px; }
+  .flow { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:10px; }
+  .st { border:1px solid var(--line); background:#fff; border-radius:12px; padding:8px 4px; text-align:center; font-size:14px; color:var(--ink); font-family:inherit; }
+  .st b { display:block; font-size:22px; }
+  .st.on { background:var(--navy); color:#fff; border-color:var(--navy); }
+  .st.red b { color:var(--red); } .st.on.red b { color:#ffb3b3; }
   .chips { display:flex; gap:8px; overflow-x:auto; margin-bottom:12px; padding-bottom:2px; }
   .chip { flex:none; border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:999px; padding:9px 14px; font-size:16px; }
   .chip.on { background:var(--navy); color:#fff; border-color:var(--navy); }
   .card { background:var(--card); border-radius:14px; padding:14px 16px; margin-bottom:12px; box-shadow:0 1px 3px rgba(0,0,0,.07); border-left:6px solid var(--line); cursor:pointer; }
-  .card.s-待處理 { border-left-color:var(--yellow); }
-  .card.s-處理中 { border-left-color:var(--blue); }
-  .card.s-已完成 { border-left-color:var(--green); }
   .card.late { border-left-color:var(--red); }
   .ctop { display:flex; justify-content:space-between; gap:8px; align-items:center; }
   .addr { font-size:19px; font-weight:700; }
-  .badge { font-size:14px; font-weight:700; border-radius:8px; padding:3px 9px; color:#fff; white-space:nowrap; }
-  .b-待處理 { background:var(--yellow); color:#14213d; } .b-處理中 { background:var(--blue); } .b-已完成 { background:var(--green); }
-  .b-late { background:var(--red); } .b-urgent { background:#7b1fa2; } .b-sample { background:#8a94a6; }
+  .badge { font-size:14px; font-weight:700; border-radius:8px; padding:3px 9px; color:#fff; white-space:nowrap; display:inline-block; }
+  .b-報修通知 { background:var(--yellow); color:#14213d; } .b-已排單 { background:var(--blue); } .b-修繕中 { background:var(--purple); }
+  .b-已結案 { background:var(--teal); } .b-已發虛擬碼 { background:#c05621; } .b-已開發票, .b-已完成 { background:var(--green); }
+  .b-late { background:var(--red); } .b-urgent { background:#7b1fa2; } .b-sample { background:#8a94a6; } .b-src { background:#e6ecf7; color:var(--navy); }
   .cdesc { font-size:16px; margin:6px 0; color:var(--ink); }
   .cmeta { font-size:14px; color:var(--muted); display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
   .empty { text-align:center; color:var(--muted); font-size:16px; padding:22px 8px; }
   .note { font-size:14px; color:var(--muted); background:#fff; border-radius:10px; padding:10px 12px; margin-bottom:12px; }
   form label, .dl { display:block; font-size:16px; font-weight:700; margin:14px 0 6px; }
   input, select, textarea { width:100%; font-size:18px; padding:12px; border:1px solid #c7cfdb; border-radius:10px; background:#fff; font-family:inherit; }
-  textarea { min-height:96px; }
+  input[type=file] { font-size:16px; padding:10px; }
+  textarea { min-height:90px; }
   .seg { display:flex; gap:8px; flex-wrap:wrap; }
   .seg button { flex:1; min-width:84px; font-size:17px; padding:12px 8px; border-radius:10px; border:1px solid #c7cfdb; background:#fff; color:var(--ink); }
   .seg button.on { background:var(--navy); color:#fff; border-color:var(--navy); }
   .primary { width:100%; margin-top:18px; font-size:20px; font-weight:700; padding:15px; background:var(--navy); color:#fff; border:0; border-radius:12px; }
   .ghost { background:#fff; color:var(--navy); border:1px solid var(--navy); border-radius:10px; font-size:16px; padding:10px 14px; }
+  .linebtn { width:100%; margin-top:10px; font-size:18px; font-weight:700; padding:13px; background:var(--lineg); color:#fff; border:0; border-radius:12px; }
   .danger { background:#fff; color:var(--red); border:1px solid var(--red); border-radius:10px; font-size:16px; padding:10px 14px; width:100%; margin-top:22px; }
   .msg { font-size:16px; margin-top:12px; min-height:22px; }
-  .where { font-size:14px; color:var(--muted); margin-top:8px; line-height:1.5; }
-  .dbox { background:#fff; border-radius:14px; padding:16px; box-shadow:0 1px 3px rgba(0,0,0,.07); }
-  .drow { font-size:16px; margin:6px 0; }
-  .drow b { display:inline-block; min-width:72px; color:var(--muted); font-weight:600; }
-  .notes { margin-top:6px; }
+  .where, .hint { font-size:14px; color:var(--muted); margin-top:6px; line-height:1.5; }
+  .thumbs { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+  .thumbs img { width:96px; height:96px; object-fit:cover; border-radius:10px; border:1px solid var(--line); cursor:pointer; }
+  .thumbs figure { margin:0; font-size:12px; color:var(--muted); text-align:center; }
+  .dbox { background:#fff; border-radius:14px; padding:16px; box-shadow:0 1px 3px rgba(0,0,0,.07); margin-bottom:12px; }
+  .drow { font-size:16px; margin:6px 0; word-break:break-all; }
+  .drow b { display:inline-block; min-width:84px; color:var(--muted); font-weight:600; }
+  .steps { display:flex; gap:4px; margin:12px 0 4px; }
+  .steps span { flex:1; height:8px; border-radius:4px; background:var(--line); }
+  .steps span.done { background:var(--green); } .steps span.cur { background:var(--yellow); }
+  .stepnames { display:flex; gap:4px; font-size:11px; color:var(--muted); }
+  .stepnames span { flex:1; text-align:center; }
+  .next h3 { margin:0 0 4px; font-size:19px; }
+  .va { font-size:22px; font-weight:700; letter-spacing:1px; color:#c05621; }
   .nitem { border-top:1px solid var(--line); padding:8px 0; font-size:15px; }
   .nitem small { color:var(--muted); display:block; }
   nav { position:fixed; left:0; right:0; bottom:0; display:flex; background:#fff; border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); z-index:6; }
   nav a { flex:1; text-align:center; padding:14px 0 16px; font-size:18px; font-weight:700; color:var(--muted); text-decoration:none; }
   nav a.on { color:var(--navy); border-top:3px solid var(--navy); margin-top:-1px; }
-  #qrModal { position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; align-items:center; justify-content:center; z-index:20; padding:16px; }
-  #qrModal.show { display:flex; }
+  #qrModal, #imgModal { position:fixed; inset:0; background:rgba(0,0,0,.6); display:none; align-items:center; justify-content:center; z-index:20; padding:16px; }
+  #qrModal.show, #imgModal.show { display:flex; }
+  #imgModal img { max-width:100%; max-height:90vh; border-radius:10px; }
   .qrbox { background:#fff; border-radius:16px; padding:18px; width:100%; max-width:380px; text-align:center; }
   .qrtabs { display:flex; gap:8px; margin-bottom:12px; }
   .qrtabs button { flex:1; font-size:16px; padding:10px; border-radius:10px; border:1px solid #c7cfdb; background:#fff; }
@@ -144,7 +170,7 @@ const OVERDUE_DAYS = 7;
   <div class="hrow">
     <div class="htitle">
       <h1 id="title">心巢 修一下</h1>
-      <div class="hmeta">報修追蹤｜第 <span id="ver"></span> 版｜更新 <span id="upd">—</span></div>
+      <div class="hmeta">報修流程｜第 <span id="ver"></span> 版｜更新 <span id="upd">—</span></div>
     </div>
     <button id="qrBtn" type="button">QR</button>
   </div>
@@ -155,6 +181,7 @@ const OVERDUE_DAYS = 7;
   <!-- 報修單 -->
   <section id="viewList">
     <div id="summary">讀取中…</div>
+    <div class="flow" id="flow"></div>
     <div class="chips" id="chips"></div>
     <div id="list"></div>
   </section>
@@ -162,18 +189,33 @@ const OVERDUE_DAYS = 7;
   <!-- 我要報修 -->
   <section id="viewNew" hidden>
     <form id="form" autocomplete="off">
+      <span class="dl">報修來源</span>
+      <div class="seg" id="fSrc"></div>
+      <label for="cName">報修人聯絡資訊</label>
+      <input id="cName" placeholder="聯絡人姓名（租客／房東／廠商）">
+      <input id="cPhone" type="tel" inputmode="tel" placeholder="聯絡電話" style="margin-top:8px">
+      <input id="cLine" placeholder="LINE 名稱或 ID（選填）" style="margin-top:8px">
+      <input id="cTime" placeholder="方便聯絡／到場時間（選填），例：平日晚上" style="margin-top:8px">
+      <div class="hint">電話和 LINE 至少填一個，師傅才聯絡得到。</div>
       <label for="fAddr">物件地址／名稱</label>
       <input id="fAddr" placeholder="例：中山區 OO 路 12 號 5 樓">
       <label for="fCat">問題類別</label>
       <select id="fCat"></select>
       <label for="fDesc">問題說明</label>
       <textarea id="fDesc" placeholder="例：浴室天花板漏水，已滴到地板"></textarea>
+      <label for="fPhotos">照片（最多 3 張，可直接拍照）</label>
+      <input id="fPhotos" type="file" accept="image/*" multiple>
+      <div class="thumbs" id="fThumbs"></div>
+      <label for="fVideo">影片連結（選填）</label>
+      <input id="fVideo" type="url" placeholder="貼上 LINE 相簿、Google 雲端或 YouTube 的影片連結">
+      <div class="hint">影片檔太大，資料庫放不下；請先把影片傳到 LINE 群組相簿或雲端，再貼連結。</div>
       <span class="dl">急迫程度</span>
-      <div class="seg" id="fUrg"><button type="button" data-v="一般" class="on">一般</button><button type="button" data-v="緊急">緊急</button></div>
+      <div class="seg" id="fUrg"></div>
       <label for="fName">回報人</label>
       <input id="fName" placeholder="你的名字">
-      <button class="primary" type="submit">送出報修</button>
+      <button class="primary" type="submit">送出報修通知</button>
       <div class="msg" id="saveMsg"></div>
+      <div id="afterSave"></div>
       <div class="where" id="whereMsg"></div>
     </form>
   </section>
@@ -192,13 +234,14 @@ const OVERDUE_DAYS = 7;
 
 <div id="qrModal">
   <div class="qrbox">
-    <div class="qrtabs"><button type="button" id="qrTabList">報修單</button><button type="button" id="qrTabNew">我要報修</button></div>
+    <div class="qrtabs"><button type="button" id="qrTabList">報修單</button><button type="button" id="qrTabNew">我要報修</button><button type="button" id="qrTabLine">LINE 群組用</button></div>
     <div id="qrImg"></div>
     <div id="qrUrl"></div>
     <div id="qrHint"></div>
     <button class="ghost" type="button" id="qrClose">關閉</button>
   </div>
 </div>
+<div id="imgModal"><img id="imgBig" alt="報修照片"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script>
@@ -207,8 +250,12 @@ const OVERDUE_DAYS = 7;
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function pad(n) { return (n < 10 ? "0" : "") + n; }
-  function fmt(iso) { var d = new Date(iso); if (isNaN(d)) return ""; return (d.getMonth() + 1) + "/" + d.getDate() + " " + pad(d.getHours()) + ":" + pad(d.getMinutes()); }
+  function fmt(iso) { var d = new Date(iso); if (!iso || isNaN(d)) return ""; return (d.getMonth() + 1) + "/" + d.getDate() + " " + pad(d.getHours()) + ":" + pad(d.getMinutes()); }
+  function ymd(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
   function daysSince(iso) { var t = new Date(iso).getTime(); return isNaN(t) ? 0 : Math.floor((Date.now() - t) / 86400000); }
+  function money(n) { return "NT$ " + Number(n || 0).toLocaleString("zh-TW"); }
+  function clone(o) { return JSON.parse(JSON.stringify(o || {})); }
+  function safeUrl(u) { return /^https?:\/\//i.test(u || "") ? u : ""; }
 
   var proto = (location.protocol || "").toLowerCase();
   var isLocalUrl = window.__isLocalUrl !== undefined ? window.__isLocalUrl : !(proto === "http:" || proto === "https:");
@@ -216,7 +263,9 @@ const OVERDUE_DAYS = 7;
   var mode = "local";          // local | web | cloud
   var cfg = null, loadErr = false;
   var records = [];
-  var view = "list", filter = "open", detailId = null, qrWhich = "list", urgency = "一般";
+  var photoCache = {};         // repairId -> [photo records]
+  var pendingPhotos = [];      // 新增表單裡已壓縮好的照片（dataURL）
+  var view = "list", filter = "active", detailId = null, qrWhich = "list", urgency = "一般", source = SOURCES[0];
 
   /* ---------- 本機儲存（localStorage，不能用就放記憶體） ---------- */
   var LS_KEY = "board:" + BOARD;
@@ -238,33 +287,36 @@ const OVERDUE_DAYS = 7;
     return h;
   }
 
-  function loadRecords() {
+  function getKind(kind) {
     if (mode !== "cloud") {
-      records = lsRead().filter(function (r) { return r.board === BOARD && r.kind === KIND; })
-        .sort(function (a, b) { return a.created_at < b.created_at ? 1 : -1; });
-      loadErr = false;
-      return Promise.resolve();
+      return Promise.resolve(lsRead().filter(function (r) { return r.board === BOARD && r.kind === kind; })
+        .sort(function (a, b) { return a.created_at < b.created_at ? 1 : -1; }));
     }
     var url = restBase() + "records?select=*&board=eq." + encodeURIComponent(BOARD) +
-      "&kind=eq." + encodeURIComponent(KIND) + "&order=created_at.desc&limit=200";
+      "&kind=eq." + encodeURIComponent(kind) + "&order=created_at.desc&limit=200";
     return fetch(url, { headers: headers(), cache: "no-store" })
       .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
-      .then(function (rows) { records = Array.isArray(rows) ? rows : []; loadErr = false; })
+      .then(function (rows) { return Array.isArray(rows) ? rows : []; });
+  }
+
+  function loadRecords() {
+    return getKind(KIND).then(function (rows) { records = rows; loadErr = false; })
       .catch(function () { loadErr = true; });
   }
 
-  function addRecord(data, reporter) {
-    var body = { board: BOARD, kind: KIND, data: data, status: "待處理", reporter: reporter };
+  /* 新增一筆；回傳新資料（含 id） */
+  function addRow(kind, data, status, reporter) {
+    var body = { board: BOARD, kind: kind, data: data, status: status, reporter: reporter };
     if (mode !== "cloud") {
       var now = new Date().toISOString();
-      var all = lsRead();
-      all.push({ id: "L" + Date.now().toString(36), board: BOARD, kind: KIND, data: data, status: "待處理",
-                 reporter: reporter, created_at: now, updated_at: now });
-      lsWrite(all);
-      return Promise.resolve("已存在這支手機（還沒接雲端）");
+      var row = { id: "L" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), board: BOARD, kind: kind, data: data,
+                  status: status, reporter: reporter, created_at: now, updated_at: now };
+      var all = lsRead(); all.push(row); lsWrite(all);
+      return Promise.resolve(row);
     }
     return fetch(restBase() + "records", { method: "POST", headers: headers({ "Prefer": "return=representation" }), body: JSON.stringify(body) })
-      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return "已存進雲端資料庫，大家 10 秒內看得到"; });
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (rows) { return Array.isArray(rows) ? rows[0] : rows; });
   }
 
   function updateRecord(id, data, status) {
@@ -280,22 +332,98 @@ const OVERDUE_DAYS = 7;
       .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); });
   }
 
+  /* ---------- 照片：壓縮成 JPEG，一張存成一筆 kind=photo ---------- */
+  function compressImage(file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error("讀不到照片")); };
+      reader.onload = function () {
+        var img = new Image();
+        img.onerror = function () { reject(new Error("這張不是照片")); };
+        img.onload = function () {
+          var s = Math.min(1, PHOTO_MAX_PX / Math.max(img.width, img.height));
+          var c = document.createElement("canvas");
+          c.width = Math.max(1, Math.round(img.width * s)); c.height = Math.max(1, Math.round(img.height * s));
+          var g = c.getContext("2d"); if (!g) { reject(new Error("無法壓縮")); return; }
+          g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+          g.drawImage(img, 0, 0, c.width, c.height);
+          resolve(c.toDataURL("image/jpeg", 0.6));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+  function readPhotos(input) {
+    var files = [].slice.call(input.files || []).filter(function (f) { return /^image\//.test(f.type); }).slice(0, MAX_PHOTOS);
+    return Promise.all(files.map(compressImage));
+  }
+  function savePhotos(repairId, imgs, by, step) {
+    return imgs.reduce(function (p, img) {
+      return p.then(function () { return addRow(PHOTO_KIND, { repairId: String(repairId), img: img, step: step }, "有效", by); });
+    }, Promise.resolve());
+  }
+  function loadPhotos(repairId) {
+    return getKind(PHOTO_KIND).then(function (rows) {
+      photoCache = {};
+      rows.forEach(function (p) {
+        var d = p.data || {}; if (p.status === DELETED || !d.repairId || !/^data:image\//.test(d.img || "")) return;
+        (photoCache[d.repairId] = photoCache[d.repairId] || []).push(p);
+      });
+      return photoCache[String(repairId)] || [];
+    }).catch(function () { return null; });
+  }
+  function thumbsHtml(list) {
+    return list.map(function (p) {
+      var d = p.data || {};
+      return '<figure><img src="' + esc(d.img) + '" alt="報修照片"><figcaption>' + esc(d.step || "") + " " + esc(p.reporter || "") + "</figcaption></figure>";
+    }).join("");
+  }
+
+  /* ---------- LINE：分享到群組 ---------- */
+  function lineText(r) {
+    var d = D(r);
+    var t = "【" + APP_NAME + "】" + st(r) + "\n" +
+      "地址：" + (d.address || "") + "\n" +
+      "問題：【" + (d.category || "其他") + "】" + (d.desc || "") + (d.urgency === "緊急" ? "（緊急）" : "") + "\n" +
+      "來源：" + (d.source || "") + "　回報：" + (r.reporter || "") + "\n";
+    var c = d.contact || {};
+    if (c.name || c.phone || c.line) t += "聯絡人：" + (c.name || "") + (c.phone ? "　電話 " + c.phone : "") + (c.line ? "　LINE " + c.line : "") + (c.time ? "　方便時間 " + c.time : "") + "\n";
+    if (d.vendor) t += "師傅／廠商：" + d.vendor + (d.appointment ? "　預約 " + d.appointment.replace("T", " ") : "") + "\n";
+    if (d.payer) t += "費用：" + money(d.fee) + "（" + d.payer + "負擔）\n";
+    if (safeUrl(d.video)) t += "影片：" + d.video + "\n";
+    if (canQr && !isLocalUrl) t += "詳情：" + baseUrl() + "?view=detail&id=" + encodeURIComponent(r.id);
+    return t;
+  }
+  function lineButtons(r) {
+    return '<button class="linebtn" type="button" data-line="' + esc(r.id) + '">傳到 LINE 群組</button>' +
+      (safeUrl(LINE_GROUP_URL) ? '<button class="ghost" type="button" id="lineGroup" style="width:100%;margin-top:8px">打開 LINE 群組</button>' : "") +
+      '<div class="hint">按下會打開 LINE，選擇群組後送出（照片請在 LINE 裡另外附上）。</div>';
+  }
+  function goLine(r) { location.href = "https://line.me/R/share?text=" + encodeURIComponent(lineText(r)); }
+
+  /* ---------- 狀態（第 2 版的舊狀態自動對應） ---------- */
+  var OLD = { "待處理": "報修通知", "處理中": "修繕中" };
+  function st(r) { return OLD[r.status] || r.status; }
+  function isDone(r) { return DONE.indexOf(st(r)) >= 0; }
+  function isLate(r) { return BEFORE_CLOSE.indexOf(st(r)) >= 0 && daysSince(r.created_at) >= OVERDUE_DAYS; }
+  function D(r) { return r && r.data && typeof r.data === "object" ? r.data : {}; }
+  function visible() { return records.filter(function (r) { return r.status !== DELETED; }); }
+
   /* ---------- 範例資料（虛構，只在還沒有任何報修時顯示，不會存起來） ---------- */
   function sampleRecords() {
     var d = function (n) { return new Date(Date.now() - n * 86400000).toISOString(); };
     return [
-      { id: "S1", sample: true, status: "待處理", reporter: "範例・小林", created_at: d(9), updated_at: d(9),
-        data: { address: "範例：信義區 OO 街 8 號 3 樓", category: "漏水", desc: "浴室天花板滲水", urgency: "緊急", notes: [] } },
-      { id: "S2", sample: true, status: "處理中", reporter: "範例・阿美", created_at: d(2), updated_at: d(1),
-        data: { address: "範例：中山區 OO 路 21 號 6 樓", category: "冷氣", desc: "冷氣不冷，已約師傅", urgency: "一般", notes: [] } },
-      { id: "S3", sample: true, status: "已完成", reporter: "範例・志明", created_at: d(5), updated_at: d(3),
-        data: { address: "範例：大安區 OO 巷 5 號 1 樓", category: "門窗鎖", desc: "大門電子鎖沒電，已換電池", urgency: "一般", notes: [] } }
+      { id: "S1", sample: true, status: "報修通知", reporter: "範例・小林", created_at: d(9), updated_at: d(9),
+        data: { source: "租客中心", contact: { name: "範例・林小姐", phone: "0900-000-000", time: "平日晚上" }, address: "範例：信義區 OO 街 8 號 3 樓", category: "漏水", desc: "浴室天花板滲水", urgency: "緊急" } },
+      { id: "S2", sample: true, status: "已排單", reporter: "範例・客服阿美", created_at: d(2), updated_at: d(1),
+        data: { source: "客服", address: "範例：中山區 OO 路 21 號 6 樓", category: "冷氣", desc: "冷氣不冷", urgency: "一般", vendor: "範例冷氣行" } },
+      { id: "S3", sample: true, status: "已發虛擬碼", reporter: "範例・志明", created_at: d(6), updated_at: d(1),
+        data: { source: "外部廠商 LINE OA", address: "範例：大安區 OO 巷 5 號 1 樓", category: "門窗鎖", desc: "大門電子鎖故障", urgency: "一般", fee: 1800, payer: "租客", va: "99000012345678", vaDue: ymd(new Date(Date.now() + 5 * 86400000)) } },
+      { id: "S4", sample: true, status: "已完成", reporter: "範例・小陳", created_at: d(5), updated_at: d(3),
+        data: { source: "客服", address: "範例：松山區 OO 街 2 號 4 樓", category: "水電", desc: "廚房燈不亮", urgency: "一般", fee: 0, payer: "公司" } }
     ];
   }
-
-  function visible() { return records.filter(function (r) { return r.status !== DELETED; }); }
-  function isLate(r) { return r.status !== "已完成" && daysSince(r.created_at) >= OVERDUE_DAYS; }
-  function D(r) { return r && r.data && typeof r.data === "object" ? r.data : {}; }
 
   /* ---------- 畫面 ---------- */
   function renderMode() {
@@ -307,44 +435,56 @@ const OVERDUE_DAYS = 7;
     $("upd").textContent = fmt(new Date().toISOString());
   }
 
-  var FILTERS = [["open", "未結案"], ["待處理", "待處理"], ["處理中", "處理中"], ["已完成", "已完成"], ["late", "超過 7 天"], ["all", "全部"]];
+  var STATIONS = ["報修通知", "已排單", "修繕中", "已結案", "已發虛擬碼", "done"];
+  var CHIPS = [["active", "進行中"], ["late", "超過 7 天未結案"], ["all", "全部"]];
+
+  function match(r, f) {
+    if (f === "all") return true;
+    if (f === "active") return !isDone(r);
+    if (f === "late") return isLate(r);
+    if (f === "done") return isDone(r);
+    return st(r) === f;
+  }
 
   function renderList() {
     var vis = visible();
     var usingSample = vis.length === 0;
     var src = usingSample ? sampleRecords() : vis;
-    var open = src.filter(function (r) { return r.status !== "已完成"; });
+    var active = src.filter(function (r) { return !isDone(r); });
     var late = src.filter(isLate);
-    $("summary").innerHTML = (usingSample ? "（範例）" : "") + "未結案 <b>" + open.length + "</b> 件，其中 " +
-      '<span style="color:' + (late.length ? "var(--red)" : "var(--green)") + '">超過 7 天 ' + late.length + " 件</span>";
+    $("summary").innerHTML = (usingSample ? "（範例）" : "") + "進行中 <b>" + active.length + "</b> 件，" +
+      '<span style="color:' + (late.length ? "var(--red)" : "var(--green)") + '">超過 7 天未結案 ' + late.length + " 件</span>";
 
-    $("chips").innerHTML = FILTERS.map(function (f) {
+    $("flow").innerHTML = STATIONS.map(function (s) {
+      var n = src.filter(function (r) { return match(r, s); }).length;
+      var lateHere = BEFORE_CLOSE.indexOf(s) >= 0 && src.some(function (r) { return st(r) === s && isLate(r); });
+      return '<button type="button" class="st' + (filter === s ? " on" : "") + (lateHere ? " red" : "") + '" data-f="' + s + '"><b>' + n + "</b>" + (s === "done" ? "已完成" : s) + "</button>";
+    }).join("");
+    $("chips").innerHTML = CHIPS.map(function (f) {
       var n = src.filter(function (r) { return match(r, f[0]); }).length;
       return '<button type="button" class="chip' + (filter === f[0] ? " on" : "") + '" data-f="' + f[0] + '">' + f[1] + " " + n + "</button>";
     }).join("");
 
     var rows = src.filter(function (r) { return match(r, filter); });
     var html = usingSample ? '<div class="note">目前還沒有人報修，下面是虛構的範例。按下方「我要報修」新增第一筆。</div>' : "";
-    if (!rows.length) html += '<div class="empty">這個分類目前沒有報修</div>';
+    if (!rows.length) html += '<div class="empty">這一站目前沒有報修</div>';
     html += rows.map(function (r) {
-      var d = D(r), late = isLate(r);
-      return '<div class="card s-' + esc(r.status) + (late ? " late" : "") + '" data-id="' + esc(r.id) + '">' +
+      var d = D(r), late = isLate(r), s = st(r);
+      return '<div class="card' + (late ? " late" : "") + '" data-id="' + esc(r.id) + '">' +
         '<div class="ctop"><div class="addr">' + esc(d.address || "（未填地址）") + '</div>' +
-        '<span class="badge b-' + esc(r.status) + '">' + esc(r.status) + "</span></div>" +
+        '<span class="badge b-' + esc(s) + '">' + esc(s) + "</span></div>" +
         '<div class="cdesc">【' + esc(d.category || "其他") + "】" + esc(d.desc || "") + "</div>" +
         '<div class="cmeta">' + (r.sample ? '<span class="badge b-sample">範例</span>' : "") +
+        (d.source ? '<span class="badge b-src">' + esc(d.source) + "</span>" : "") +
         (d.urgency === "緊急" ? '<span class="badge b-urgent">緊急</span>' : "") +
+        (d.contact && d.contact.name ? "<span>👤 " + esc(d.contact.name) + "</span>" : "") +
         (late ? '<span class="badge b-late">已 ' + daysSince(r.created_at) + " 天</span>" : "") +
+        (d.photoCount ? "<span>📷 " + d.photoCount + "</span>" : "") +
+        (safeUrl(d.video) ? "<span>🎬 影片</span>" : "") +
+        (d.fee > 0 ? "<span>" + money(d.fee) + "（" + esc(d.payer || "") + "）</span>" : "") +
         "<span>" + esc(r.reporter || "") + " · " + fmt(r.created_at) + "</span></div></div>";
     }).join("");
     $("list").innerHTML = html;
-  }
-
-  function match(r, f) {
-    if (f === "all") return true;
-    if (f === "open") return r.status !== "已完成";
-    if (f === "late") return isLate(r);
-    return r.status === f;
   }
 
   function findRecord(id) {
@@ -353,70 +493,213 @@ const OVERDUE_DAYS = 7;
     return null;
   }
 
+  /* 每一站「下一步」要填的內容 */
+  function nextBox(r) {
+    var s = st(r), d = D(r);
+    var who = '<label for="xBy" class="dl">填寫人</label><input id="xBy" placeholder="你的名字">';
+    if (s === "報修通知") return '<h3>下一步：接單排單</h3><div class="hint">指派師傅或廠商，約好到場時間。</div>' +
+      '<label for="xVendor" class="dl">師傅／廠商</label><input id="xVendor" placeholder="例：王師傅水電行">' +
+      '<label for="xAppt" class="dl">預約到場時間</label><input id="xAppt" type="datetime-local">' + who +
+      '<button class="primary" type="button" id="xGo">完成排單</button>';
+    if (s === "已排單") return '<h3>下一步：現場檢修／修繕</h3><div class="hint">師傅到場後按這裡。</div>' + who +
+      '<button class="primary" type="button" id="xGo">師傅已到場，開始修繕</button>';
+    if (s === "修繕中") return '<h3>下一步：結案</h3><div class="hint">費用 0 元或公司負擔 → 直接完成；租客或房東付費 → 接著發虛擬碼、開發票。修好的照片可以在下方「照片」補上。</div>' +
+      '<label for="xRepair" class="dl">處理結果</label><textarea id="xRepair" placeholder="例：更換水龍頭軟管，已測試不漏水"></textarea>' +
+      '<span class="dl">費用由誰負擔</span><div class="seg" id="xPayer">' + PAYERS.map(function (p, i) { return '<button type="button" data-v="' + p + '"' + (i === 0 ? ' class="on"' : "") + ">" + p + "</button>"; }).join("") + "</div>" +
+      '<label for="xFee" class="dl">費用（元）</label><input id="xFee" type="number" inputmode="numeric" min="0" step="1" value="0">' + who +
+      '<button class="primary" type="button" id="xGo">結案</button>';
+    if (s === "已結案") return '<h3>下一步：發虛擬碼</h3><div class="hint">向' + esc(d.payer || "") + "收 " + money(d.fee) + "。系統會產生一組<b>虛構</b>的繳費虛擬帳號（不是真的銀行帳號）。</div>" + who +
+      '<button class="primary" type="button" id="xGo">產生虛擬碼</button>';
+    if (s === "已發虛擬碼") return '<h3>下一步：開電子發票</h3><div class="hint">填發票號碼（虛構，這裡不會真的開發票）。</div>' +
+      '<label for="xInv" class="dl">發票號碼</label><input id="xInv" placeholder="例：AB12345678" maxlength="10">' +
+      '<button class="ghost" type="button" id="xInvGen" style="margin-top:8px">產生虛構號碼</button>' + who +
+      '<button class="primary" type="button" id="xGo">已開發票，完成</button>';
+    return '<h3>✅ 已完成</h3><div class="hint">' + (s === "已開發票" ? "已收款流程走完並開立發票。" : "費用 0 元或公司負擔，結案即完成。") + "</div>";
+  }
+
   function renderDetail() {
     var r = findRecord(detailId);
     if (!r) { $("detail").innerHTML = '<div class="empty">找不到這筆報修（可能已刪除）</div>'; return; }
-    var d = D(r), notes = Array.isArray(d.notes) ? d.notes : [];
+    var d = D(r), s = st(r), log = Array.isArray(d.log) ? d.log : [], notes = Array.isArray(d.notes) ? d.notes : [];
+    var skip = s === "已完成";
+    var idx = skip ? 3 : FLOW.indexOf(s);
+    var bars = FLOW.map(function (f, i) {
+      var cls = skip ? (i <= 3 ? "done" : "") : (i < idx || s === "已開發票" ? "done" : i === idx ? "cur" : "");
+      return '<span class="' + cls + '"></span>';
+    }).join("");
+    var names = FLOW.map(function (f) { return "<span>" + f.replace("已", "") + "</span>"; }).join("");
+    var vid = safeUrl(d.video);
+    var cached = photoCache[String(r.id)];
     var html = '<div class="dbox">' +
-      '<div class="addr">' + esc(d.address || "（未填地址）") + "</div>" +
-      '<div class="drow" style="margin-top:10px"><b>類別</b>' + esc(d.category || "其他") + (d.urgency === "緊急" ? '　<span class="badge b-urgent">緊急</span>' : "") + "</div>" +
+      '<div class="ctop"><div class="addr">' + esc(d.address || "（未填地址）") + '</div><span class="badge b-' + esc(s) + '">' + esc(s) + "</span></div>" +
+      '<div class="steps">' + bars + '</div><div class="stepnames">' + names + "</div>" +
+      '<div class="drow" style="margin-top:10px"><b>來源</b>' + esc(d.source || "—") + "</div>" +
+      '<div class="drow"><b>類別</b>' + esc(d.category || "其他") + (d.urgency === "緊急" ? '　<span class="badge b-urgent">緊急</span>' : "") + "</div>" +
       '<div class="drow"><b>說明</b>' + esc(d.desc || "") + "</div>" +
       '<div class="drow"><b>回報人</b>' + esc(r.reporter || "") + "</div>" +
-      '<div class="drow"><b>報修時間</b>' + fmt(r.created_at) + "（" + daysSince(r.created_at) + " 天前）" + (isLate(r) ? '　<span class="badge b-late">超過 7 天</span>' : "") + "</div>" +
-      (r.updated_at && r.updated_at !== r.created_at ? '<div class="drow"><b>最後更新</b>' + fmt(r.updated_at) + "</div>" : "") +
-      '<span class="dl">狀態</span><div class="seg" id="dStatus">' +
-      STATUSES.map(function (s) { return '<button type="button" data-v="' + s + '"' + (r.status === s ? ' class="on"' : "") + ">" + s + "</button>"; }).join("") + "</div>" +
-      '<span class="dl">處理紀錄</span><div class="notes">' +
-      (notes.length ? notes.map(function (n) { return '<div class="nitem">' + esc(n.text) + "<small>" + esc(n.by || "") + " · " + fmt(n.t) + "</small></div>"; }).join("") : '<div class="nitem" style="color:var(--muted)">還沒有紀錄</div>') +
+      contactHtml(d.contact) +
+      '<div class="drow"><b>報修時間</b>' + fmt(r.created_at) + "（" + daysSince(r.created_at) + " 天前）" + (isLate(r) ? '　<span class="badge b-late">超過 7 天未結案</span>' : "") + "</div>" +
+      (vid ? '<div class="drow"><b>影片</b><a href="' + esc(vid) + '">打開影片連結</a></div>' : "") +
+      (d.vendor ? '<div class="drow"><b>師傅／廠商</b>' + esc(d.vendor) + "</div>" : "") +
+      (d.appointment ? '<div class="drow"><b>預約到場</b>' + esc(d.appointment.replace("T", " ")) + "</div>" : "") +
+      (d.repair ? '<div class="drow"><b>處理結果</b>' + esc(d.repair) + "</div>" : "") +
+      (d.payer ? '<div class="drow"><b>費用</b>' + money(d.fee) + "（" + esc(d.payer) + "負擔）</div>" : "") +
+      (d.va ? '<div class="drow"><b>虛擬帳號</b><span class="va">' + esc(d.va) + '</span>（虛構）<br><b>繳費期限</b>' + esc(d.vaDue || "") + "</div>" : "") +
+      (d.invoice ? '<div class="drow"><b>發票號碼</b>' + esc(d.invoice) + "（虛構）</div>" : "") +
+      lineButtons(r) +
       "</div>" +
-      '<label for="nText" class="dl">新增處理備註</label><textarea id="nText" placeholder="例：已聯絡水電師傅，週四下午到場"></textarea>' +
+      '<div class="dbox"><span class="dl" style="margin-top:0">照片</span>' +
+      '<div class="thumbs" id="dThumbs">' + (r.sample ? '<span class="hint">範例沒有照片</span>' : cached ? (cached.length ? thumbsHtml(cached) : '<span class="hint">還沒有照片</span>') : '<span class="hint">讀取照片中…</span>') + "</div>" +
+      '<label for="pFiles" class="dl">補上照片（修繕前／後，最多 3 張）</label><input id="pFiles" type="file" accept="image/*" multiple>' +
+      '<button class="ghost" type="button" id="pSave" style="margin-top:10px;width:100%">上傳照片</button>' +
+      '<div class="msg" id="pMsg"></div></div>' +
+      '<div class="dbox next">' + nextBox(r) + '<div class="msg" id="dMsg"></div></div>' +
+      '<div class="dbox"><span class="dl" style="margin-top:0">處理紀錄</span>' +
+      (log.length || notes.length ? log.concat(notes).sort(function (a, b) { return a.t < b.t ? -1 : 1; }).map(function (n) {
+        return '<div class="nitem">' + (n.step ? "【" + esc(n.step) + "】" : "") + esc(n.text) + "<small>" + esc(n.by || "") + " · " + fmt(n.t) + "</small></div>";
+      }).join("") : '<div class="nitem" style="color:var(--muted)">還沒有紀錄</div>') +
+      '<label for="nText" class="dl">新增備註</label><textarea id="nText" placeholder="例：已聯絡租客，週四下午在家"></textarea>' +
       '<label for="nBy" class="dl">填寫人</label><input id="nBy" placeholder="你的名字">' +
-      '<button class="primary" type="button" id="nSave">儲存備註</button>' +
-      '<div class="msg" id="dMsg"></div>' +
-      '<button class="danger" type="button" id="dDel">刪除這筆報修</button>' +
-      "</div>";
+      '<button class="ghost" type="button" id="nSave" style="margin-top:10px;width:100%">儲存備註</button>' +
+      '<div class="msg" id="nMsg"></div>' +
+      '<button class="danger" type="button" id="dDel">刪除這筆報修</button></div>';
     $("detail").innerHTML = html;
+    bindDetail(r);
+    if (!r.sample && !cached) refreshPhotos(r.id);
+  }
+
+  function contactHtml(c) {
+    if (!c || !(c.name || c.phone || c.line)) return "";
+    var tel = String(c.phone || "").replace(/[^\d+]/g, "");
+    return '<div class="drow"><b>聯絡人</b>' + esc(c.name || "") + "</div>" +
+      (c.phone ? '<div class="drow"><b>電話</b>' + (tel ? '<a href="tel:' + esc(tel) + '">' + esc(c.phone) + "</a>" : esc(c.phone)) + "</div>" : "") +
+      (c.line ? '<div class="drow"><b>LINE</b>' + esc(c.line) + "</div>" : "") +
+      (c.time ? '<div class="drow"><b>方便時間</b>' + esc(c.time) + "</div>" : "");
+  }
+
+  function refreshPhotos(id) {
+    return loadPhotos(id).then(function (list) {
+      if (view !== "detail" || String(detailId) !== String(id) || !$("dThumbs")) return;
+      $("dThumbs").innerHTML = list === null ? '<span class="hint">照片讀取失敗</span>' : list.length ? thumbsHtml(list) : '<span class="hint">還沒有照片</span>';
+    });
+  }
+
+  function say(id, text, color) { var el = $(id); if (!el) return; el.style.color = color || ""; el.textContent = text; }
+  function myName() { try { return localStorage.getItem("repair:name") || ""; } catch (e) { return ""; } }
+  function setName(n) { try { localStorage.setItem("repair:name", n); } catch (e) {} }
+
+  function bindDetail(r) {
     var sample = !!r.sample;
-    function blockSample() { if (sample) { $("dMsg").style.color = "var(--red)"; $("dMsg").textContent = "這是範例，不能修改。請先新增一筆真的報修。"; } return sample; }
-    $("dStatus").addEventListener("click", function (e) {
-      var v = e.target.getAttribute && e.target.getAttribute("data-v"); if (!v || blockSample()) return;
-      save(r, D(r), v, "狀態已改成「" + v + "」");
+    function blockSample(where) { if (sample) say(where, "這是範例，不能修改。請先新增一筆真的報修。", "var(--red)"); return sample; }
+    if ($("xBy")) $("xBy").value = myName();
+    if ($("nBy")) $("nBy").value = myName();
+    if ($("lineGroup")) $("lineGroup").addEventListener("click", function () { location.href = LINE_GROUP_URL; });
+    if ($("xPayer")) $("xPayer").addEventListener("click", function (e) {
+      var v = e.target.getAttribute && e.target.getAttribute("data-v"); if (!v) return;
+      [].forEach.call($("xPayer").children, function (b) { b.className = b.getAttribute("data-v") === v ? "on" : ""; });
+    });
+    if ($("xInvGen")) $("xInvGen").addEventListener("click", function () {
+      var L = "ABCDEFGHJKLMNPQRSTUVWXYZ", n = "";
+      for (var i = 0; i < 8; i++) n += Math.floor(Math.random() * 10);
+      $("xInv").value = L[Math.floor(Math.random() * L.length)] + L[Math.floor(Math.random() * L.length)] + n;
+    });
+    if ($("xGo")) $("xGo").addEventListener("click", function () {
+      if (blockSample("dMsg")) return;
+      var by = $("xBy").value.trim();
+      if (!by) { say("dMsg", "請填填寫人", "var(--red)"); return; }
+      var res = advance(r, by);
+      if (res.error) { say("dMsg", res.error, "var(--red)"); return; }
+      setName(by);
+      say("dMsg", "儲存中…");
+      updateRecord(r.id, res.data, res.status).then(function () { return refresh(true); })
+        .then(function () { say("dMsg", "✅ 已更新為「" + res.status + "」", "var(--green)"); })
+        .catch(function () { say("dMsg", "儲存失敗，請再試一次", "var(--red)"); });
+    });
+    $("pSave").addEventListener("click", function () {
+      if (blockSample("pMsg")) return;
+      var by = ($("nBy").value || $("xBy") && $("xBy").value || myName()).trim();
+      if (!by) { say("pMsg", "請先在下方填寫人填名字", "var(--red)"); return; }
+      if (!$("pFiles").files || !$("pFiles").files.length) { say("pMsg", "請先選照片", "var(--red)"); return; }
+      say("pMsg", "壓縮並上傳中…");
+      readPhotos($("pFiles")).then(function (imgs) {
+        if (!imgs.length) throw new Error("沒有可用的照片");
+        return savePhotos(r.id, imgs, by, st(r)).then(function () {
+          var nd = clone(D(r)); nd.photoCount = (nd.photoCount || 0) + imgs.length;
+          return updateRecord(r.id, nd, r.status);
+        }).then(function () { return imgs.length; });
+      }).then(function (n) {
+        delete photoCache[String(r.id)];
+        return refresh(true).then(function () { say("pMsg", "✅ 已上傳 " + n + " 張照片", "var(--green)"); });
+      }).catch(function (e) { say("pMsg", "上傳失敗：" + (e && e.message || "請再試一次"), "var(--red)"); });
     });
     $("nSave").addEventListener("click", function () {
-      if (blockSample()) return;
+      if (blockSample("nMsg")) return;
       var text = $("nText").value.trim(), by = $("nBy").value.trim();
-      if (!text || !by) { $("dMsg").style.color = "var(--red)"; $("dMsg").textContent = "請填備註和名字"; return; }
-      var nd = JSON.parse(JSON.stringify(D(r))); nd.notes = (Array.isArray(nd.notes) ? nd.notes : []).concat([{ t: new Date().toISOString(), by: by, text: text }]);
-      try { localStorage.setItem("repair:name", by); } catch (e) {}
-      save(r, nd, r.status, "備註已儲存");
+      if (!text || !by) { say("nMsg", "請填備註和名字", "var(--red)"); return; }
+      var nd = clone(D(r)); nd.notes = (Array.isArray(nd.notes) ? nd.notes : []).concat([{ t: new Date().toISOString(), by: by, text: text }]);
+      setName(by);
+      say("nMsg", "儲存中…");
+      updateRecord(r.id, nd, r.status).then(function () { return refresh(true); })
+        .then(function () { say("nMsg", "✅ 備註已儲存", "var(--green)"); })
+        .catch(function () { say("nMsg", "儲存失敗，請再試一次", "var(--red)"); });
     });
     $("dDel").addEventListener("click", function () {
-      if (blockSample()) return;
+      if (blockSample("nMsg")) return;
       if (!confirmDel) { confirmDel = true; $("dDel").textContent = "確定要刪除？再按一次"; return; }
       confirmDel = false;
       updateRecord(r.id, D(r), DELETED).then(function () { return refresh(); }).then(function () { setView("list", true); })
-        .catch(function () { $("dMsg").style.color = "var(--red)"; $("dMsg").textContent = "刪除失敗，請再試一次"; });
+        .catch(function () { say("nMsg", "刪除失敗，請再試一次", "var(--red)"); });
     });
-    try { var nm = localStorage.getItem("repair:name"); if (nm) $("nBy").value = nm; } catch (e) {}
   }
   var confirmDel = false;
 
-  function save(r, data, status, okText) {
-    $("dMsg").style.color = ""; $("dMsg").textContent = "儲存中…";
-    updateRecord(r.id, data, status).then(function () { return refresh(); })
-      .then(function () { $("dMsg").style.color = "var(--green)"; $("dMsg").textContent = "✅ " + okText; })
-      .catch(function () { $("dMsg").style.color = "var(--red)"; $("dMsg").textContent = "儲存失敗，請再試一次"; });
+  /* 依目前站點算出下一站：回傳 {status, data} 或 {error} */
+  function advance(r, by) {
+    var s = st(r), nd = clone(D(r)), now = new Date().toISOString(), next, text;
+    nd.log = Array.isArray(nd.log) ? nd.log : [];
+    if (s === "報修通知") {
+      var vendor = $("xVendor").value.trim(); if (!vendor) return { error: "請填師傅／廠商" };
+      nd.vendor = vendor; nd.appointment = $("xAppt").value || "";
+      next = "已排單"; text = "指派 " + vendor + (nd.appointment ? "，預約 " + nd.appointment.replace("T", " ") : "");
+    } else if (s === "已排單") {
+      next = "修繕中"; text = "師傅到場，開始修繕";
+    } else if (s === "修繕中") {
+      var repair = $("xRepair").value.trim(); if (!repair) return { error: "請填處理結果" };
+      var on = $("xPayer").querySelector("button.on"); var payer = on ? on.getAttribute("data-v") : "公司";
+      var fee = Math.round(parseFloat($("xFee").value || "0"));
+      if (!isFinite(fee) || fee < 0) return { error: "費用請填 0 以上的數字" };
+      if ((payer === "租客" || payer === "房東") && fee <= 0) return { error: payer + "付費時，請填大於 0 的金額" };
+      nd.repair = repair; nd.payer = payer; nd.fee = fee;
+      var charge = fee > 0 && payer !== "公司";
+      next = charge ? "已結案" : "已完成";
+      text = "結案：" + repair + "；費用 " + money(fee) + "（" + payer + "負擔）" + (charge ? "" : "，不需收款，直接完成");
+    } else if (s === "已結案") {
+      var va = "9900"; for (var i = 0; i < 10; i++) va += Math.floor(Math.random() * 10);
+      nd.va = va; nd.vaDue = ymd(new Date(Date.now() + 7 * 86400000));
+      next = "已發虛擬碼"; text = "發出虛擬碼 " + va + "（虛構），繳費期限 " + nd.vaDue;
+    } else if (s === "已發虛擬碼") {
+      var inv = $("xInv").value.trim().toUpperCase();
+      if (!/^[A-Z]{2}\d{8}$/.test(inv)) return { error: "發票號碼格式：2 個英文字母＋8 個數字" };
+      nd.invoice = inv; next = "已開發票"; text = "開立電子發票 " + inv + "（虛構）";
+    } else return { error: "這筆已經完成了" };
+    nd.log.push({ t: now, by: by, step: next, text: text });
+    return { status: next, data: nd };
   }
 
   function renderWhere() {
-    $("whereMsg").textContent = mode === "cloud" ? "報修會存進雲端資料庫，報修單 10 秒內更新，大家都看得到。"
-      : "目前還沒接雲端：報修只存在這支手機（這個瀏覽器）裡。";
+    $("whereMsg").textContent = mode === "cloud" ? "報修和照片會存進雲端資料庫，報修單 10 秒內更新，大家都看得到。"
+      : "目前還沒接雲端：報修和照片只存在這支手機（這個瀏覽器）裡。";
   }
 
-  function render() {
+  function render(force) {
     renderMode(); renderWhere();
     if (view === "list") renderList();
-    else if (view === "detail") { var ae = document.activeElement; if (!(ae && ae.closest && ae.closest("#detail"))) renderDetail(); }
+    else if (view === "detail") {
+      var ae = document.activeElement;
+      var typing = ae && ae.closest && ae.closest("#detail") && /INPUT|TEXTAREA|SELECT/.test(ae.tagName);
+      var picking = $("pFiles") && $("pFiles").files && $("pFiles").files.length;
+      if (force || (!typing && !picking)) renderDetail();
+    }
   }
 
   function setView(v, push, id) {
@@ -432,7 +715,7 @@ const OVERDUE_DAYS = 7;
     }
     if (v === "list") renderList();
     if (v === "detail") renderDetail();
-    window.scrollTo(0, 0);
+    try { window.scrollTo(0, 0); } catch (e) {}
   }
 
   function readUrl() {
@@ -448,14 +731,16 @@ const OVERDUE_DAYS = 7;
   function renderQr() {
     $("qrTabList").className = qrWhich === "list" ? "on" : "";
     $("qrTabNew").className = qrWhich === "new" ? "on" : "";
+    $("qrTabLine").className = qrWhich === "line" ? "on" : "";
     if (!canQr) { $("qrImg").textContent = ""; $("qrUrl").textContent = ""; $("qrHint").textContent = "請用電腦的瀏覽器打開 index.html 再按 QR"; return; }
-    var url = baseUrl() + (qrWhich === "new" ? "?view=new" : "");
+    var url = baseUrl() + (qrWhich === "new" ? "?view=new" : qrWhich === "line" ? "?view=new&src=line" : "");
     $("qrUrl").textContent = url;
     try {
       var q = qrcode(0, "M"); q.addData(url); q.make();
       $("qrImg").innerHTML = q.createImgTag(6, 8);
     } catch (e) { $("qrImg").textContent = "QR Code 載入失敗"; }
-    $("qrHint").textContent = mode === "local" ? "這是你電腦裡的檔案位置，手機掃了打不開。要放上網才行。"
+    $("qrHint").textContent = qrWhich === "line" && mode !== "local" ? "把這個連結設成 LINE OA 在群組裡的自動回應或圖文選單；群組裡的人點了就能填報修和聯絡資訊，來源自動選「外部廠商 LINE OA」。"
+      : mode === "local" ? "這是你電腦裡的檔案位置，手機掃了打不開。要放上網才行。"
       : mode === "web" ? "大家都打得開；但現在報修只存在對方的手機，你看不到。"
       : "報修會存進雲端資料庫，報修單 10 秒內更新。";
   }
@@ -476,7 +761,15 @@ const OVERDUE_DAYS = 7;
   function parseConfig(t) {
     try { var c = JSON.parse(t); return c && c.supabaseUrl && c.supabaseKey ? c : null; } catch (e) { return null; }
   }
-  function refresh() { return loadRecords().then(render); }
+  function refresh(force) { return loadRecords().then(function () { render(force); }); }
+
+  function segInit(id, list, cur, set) {
+    $(id).innerHTML = list.map(function (v) { return '<button type="button" data-v="' + v + '"' + (v === cur ? ' class="on"' : "") + ">" + v + "</button>"; }).join("");
+    $(id).addEventListener("click", function (e) {
+      var v = e.target.getAttribute && e.target.getAttribute("data-v"); if (!v) return; set(v);
+      [].forEach.call($(id).children, function (b) { b.className = b.getAttribute("data-v") === v ? "on" : ""; });
+    });
+  }
 
   /* ---------- 啟動 ---------- */
   function start() {
@@ -484,29 +777,62 @@ const OVERDUE_DAYS = 7;
     $("title").textContent = APP_NAME;
     $("ver").textContent = APP_VERSION;
     $("fCat").innerHTML = CATEGORIES.map(function (c) { return "<option>" + c + "</option>"; }).join("");
-    try { var nm = localStorage.getItem("repair:name"); if (nm) $("fName").value = nm; } catch (e) {}
+    try { var sp = new URLSearchParams(location.search).get("src"); if (sp && SRC_PARAM[sp]) source = SRC_PARAM[sp]; } catch (e) {}
+    segInit("fSrc", SOURCES, source, function (v) { source = v; });
+    segInit("fUrg", ["一般", "緊急"], urgency, function (v) { urgency = v; });
+    $("fName").value = myName();
     touchIcon();
 
-    $("chips").addEventListener("click", function (e) { var f = e.target.getAttribute && e.target.getAttribute("data-f"); if (f) { filter = f; renderList(); } });
+    function pick(e) { var t = e.target.closest && e.target.closest("[data-f]"); if (t) { filter = t.getAttribute("data-f"); renderList(); } }
+    $("flow").addEventListener("click", pick);
+    $("chips").addEventListener("click", pick);
     $("list").addEventListener("click", function (e) { var c = e.target.closest && e.target.closest(".card"); if (c) setView("detail", true, c.getAttribute("data-id")); });
     $("backBtn").addEventListener("click", function () { setView("list", true); });
-    $("fUrg").addEventListener("click", function (e) {
-      var v = e.target.getAttribute && e.target.getAttribute("data-v"); if (!v) return; urgency = v;
-      [].forEach.call($("fUrg").children, function (b) { b.className = b.getAttribute("data-v") === v ? "on" : ""; });
+    document.addEventListener("click", function (e) {
+      var b = e.target.closest && e.target.closest("[data-line]");
+      if (b) { var r = findRecord(b.getAttribute("data-line")) || lastSaved; if (r) goLine(r); return; }
+      var im = e.target.closest && e.target.closest(".thumbs img");
+      if (im) { $("imgBig").src = im.src; $("imgModal").className = "show"; }
     });
+    $("imgModal").addEventListener("click", function () { $("imgModal").className = ""; });
+
+    $("fPhotos").addEventListener("change", function () {
+      pendingPhotos = [];
+      var n = ($("fPhotos").files || []).length;
+      $("fThumbs").innerHTML = n ? '<span class="hint">壓縮照片中…</span>' : "";
+      readPhotos($("fPhotos")).then(function (imgs) {
+        pendingPhotos = imgs;
+        $("fThumbs").innerHTML = imgs.map(function (s) { return '<img src="' + esc(s) + '" alt="預覽">'; }).join("") +
+          (n > MAX_PHOTOS ? '<span class="hint">只取前 ' + MAX_PHOTOS + " 張</span>" : "");
+      }).catch(function () { $("fThumbs").innerHTML = '<span class="hint" style="color:var(--red)">照片讀取失敗，請換一張</span>'; });
+    });
+
+    var lastSaved = null;
     $("form").addEventListener("submit", function (e) {
       e.preventDefault();
-      var addr = $("fAddr").value.trim(), desc = $("fDesc").value.trim(), name = $("fName").value.trim();
-      if (!addr || !desc || !name) { $("saveMsg").style.color = "var(--red)"; $("saveMsg").textContent = "請填地址、問題說明和回報人"; return; }
-      $("saveMsg").style.color = ""; $("saveMsg").textContent = "送出中…";
-      try { localStorage.setItem("repair:name", name); } catch (e2) {}
-      addRecord({ address: addr, category: $("fCat").value, desc: desc, urgency: urgency, notes: [] }, name)
-        .then(function (msg) {
-          $("saveMsg").style.color = "var(--green)"; $("saveMsg").textContent = "✅ " + msg;
-          $("fAddr").value = ""; $("fDesc").value = "";
+      var addr = $("fAddr").value.trim(), desc = $("fDesc").value.trim(), name = $("fName").value.trim(), video = $("fVideo").value.trim();
+      if (!addr || !desc || !name) { say("saveMsg", "請填地址、問題說明和回報人", "var(--red)"); return; }
+      if (video && !safeUrl(video)) { say("saveMsg", "影片連結要用 http 或 https 開頭", "var(--red)"); return; }
+      var contact = { name: $("cName").value.trim(), phone: $("cPhone").value.trim(), line: $("cLine").value.trim(), time: $("cTime").value.trim() };
+      if (!contact.name || !(contact.phone || contact.line)) { say("saveMsg", "請填聯絡人姓名，以及電話或 LINE 其中一個", "var(--red)"); return; }
+      say("saveMsg", "送出中…"); $("afterSave").innerHTML = "";
+      setName(name);
+      var now = new Date().toISOString(), imgs = pendingPhotos.slice();
+      var data = { source: source, contact: contact, address: addr, category: $("fCat").value, desc: desc, urgency: urgency, video: video,
+                   photoCount: imgs.length, log: [{ t: now, by: name, step: "報修通知", text: "來源：" + source }], notes: [] };
+      addRow(KIND, data, "報修通知", name)
+        .then(function (row) {
+          lastSaved = row;
+          return savePhotos(row.id, imgs, name, "報修通知").then(function () { return row; }, function () { return Object.assign({ photoFail: true }, row); });
+        })
+        .then(function (row) {
+          say("saveMsg", "✅ " + (mode === "cloud" ? "已存進雲端資料庫，大家 10 秒內看得到" : "已存在這支手機（還沒接雲端）") +
+            (imgs.length ? (row.photoFail ? "（照片上傳失敗，請到詳情頁補上）" : "，含 " + imgs.length + " 張照片") : ""), row.photoFail ? "var(--yellow)" : "var(--green)");
+          $("afterSave").innerHTML = lineButtons(row);
+          $("fAddr").value = ""; $("fDesc").value = ""; $("fVideo").value = ""; $("cName").value = ""; $("cPhone").value = ""; $("cLine").value = ""; $("cTime").value = ""; $("fPhotos").value = ""; $("fThumbs").innerHTML = ""; pendingPhotos = [];
           return refresh();
         })
-        .catch(function () { $("saveMsg").style.color = "var(--red)"; $("saveMsg").textContent = "送出失敗，請再試一次"; });
+        .catch(function () { say("saveMsg", "送出失敗，請再試一次", "var(--red)"); });
     });
     $("tabList").addEventListener("click", function (e) { e.preventDefault(); setView("list", true); });
     $("tabNew").addEventListener("click", function (e) { e.preventDefault(); setView("new", true); });
@@ -514,6 +840,7 @@ const OVERDUE_DAYS = 7;
     $("qrBtn").addEventListener("click", function () { qrWhich = view === "new" ? "new" : "list"; renderQr(); $("qrModal").className = "show"; });
     $("qrTabList").addEventListener("click", function () { qrWhich = "list"; renderQr(); });
     $("qrTabNew").addEventListener("click", function () { qrWhich = "new"; renderQr(); });
+    $("qrTabLine").addEventListener("click", function () { qrWhich = "line"; renderQr(); });
     $("qrClose").addEventListener("click", function () { $("qrModal").className = ""; });
     $("qrModal").addEventListener("click", function (e) { if (e.target === $("qrModal")) $("qrModal").className = ""; });
 
@@ -525,11 +852,12 @@ const OVERDUE_DAYS = 7;
       mode = isLocalUrl ? "local" : (cfg ? "cloud" : "web");
       return refresh();
     }).then(function () {
-      setInterval(refresh, 10000);
+      setInterval(function () { refresh(false); }, 10000);
     });
   }
 
-  window.__repair = { mode: function () { return mode; }, records: function () { return records; }, isLate: isLate };
+  window.__repair = { mode: function () { return mode; }, records: function () { return records; }, isLate: isLate, st: st, lineText: lineText,
+                      setPending: function (a) { pendingPhotos = a; } };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
 })();
 </script>
