@@ -1,0 +1,11 @@
+{
+  "name": "心巢房屋 經營看板",
+  "short_name": "心巢看板",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#16325c",
+  "theme_color": "#16325c",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
